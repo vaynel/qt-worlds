@@ -35,7 +35,7 @@ Line counts are approximate, as of 2026-11-13.
 | `net/NetClient.ts` | 520 | The WebSocket client: hello/welcome, reconnects, message dispatch. |
 | `net/RemotePlayers.ts` | 360 | Interpolated remote avatars from snapshots. |
 | `net/api.ts` | 60 | `api<T>(method, path, body)`: a fetch wrapper (cookies, JSON, errors). |
-| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `Interior` (골방), `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees, Christmas lights), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
+| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `Interior` (골방), `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees), `advent.ts` + `Christmas` (대림절 → 주현절 by KST date: the plaza tree, the Advent wreath, path string lights, the Star of Bethlehem), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
 | `entities/*` | ~1,300 | `Avatar` (meshes and outfit textures), `PlayerController`, `Props`. |
 | `systems/*` | ~370 | `Input` (keyboard, touch joystick), `CameraRig`. |
 | `ui/LibraryView.ts` | 1,490 | Library sheets: bookcases, reader, writer, diary/photos, letters, 받은 편지 inbox, reports. |
@@ -240,6 +240,7 @@ Which suite covers what:
 | nw / p13 | no-overlap layout at every size (phone portrait/landscape, tablet, desktop), sheets, 골방; phone landscape in depth |
 | la / lb | library (books, desks, photos, 발자취, the photo viewer); letters, inbox, backups |
 | wx | 서울 날씨 (every kind: particles, fog, clouds, HUD, interiors), quality scaling, render on demand, seasons and Christmas, reduced motion, phone HUD |
+| xmas | 대림절과 성탄: the Advent → Christmas → afterglow timeline (other years too), wreath candles and label, tree topper, the Star of Bethlehem vs day/cloud/fog, bulbs by quality, render on demand, walks along every path (no colliders), tree/wreath colliders, the letter, phone HUD |
 | ev | 😊 표현 (emotes) and 🔥 campfire public voice (relay-only ICE through a local mini TURN, reports, admin, layout) |
 | st | 📊 운영 통계 `/admin`: 404 for guests/non-admins, retention/cohort/funnel numbers on seeded days, privacy deep scan, guest/device counters, export/탈퇴 of `active_days`, phone/desktop/dark layout |
 | smoke | the fast cross-section above |

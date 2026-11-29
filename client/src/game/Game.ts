@@ -1048,7 +1048,50 @@ export class Game {
       /** 서울 날씨 (client only; the server override is /api/test/weather). */
       weather: (w: Partial<WeatherState>) => this.applyWeather({ ...this.world.weather.state, ...w }),
       /** Pretend it's this KST date ('2026-12-24'), or null for today: seasons and Christmas. */
-      weatherDate: (iso: string | null) => this.world.weather.setDate(iso ? Date.parse(`${iso}T12:00:00+09:00`) : null),
+      weatherDate: (iso: string | null) => {
+        if (!iso) return this.world.weather.setDate(null);
+        // '2026-12-24T20:00' pins the time too; a bare date takes the scene's clock (?time= or now).
+        let at = iso.includes('T') ? iso.slice(11, 16) : '';
+        if (!at) {
+          const h = this.world.dayNight.hours;
+          at = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+        }
+        this.world.weather.setDate(Date.parse(`${iso.slice(0, 10)}T${at}:00+09:00`));
+      },
+      /** Pin the sky clock to these KST hours (null: real time); same as ?time= but live. */
+      timeOfDay: (h: number | null) => this.world.dayNight.setFixedHours(h),
+      /**
+       * Walk the local player toward (x, z) through the real controller and colliders, in fixed
+       * 50 ms steps (fast and frame-rate independent). Returns where it ended and how far it strayed
+       * from the straight line (colliders shove it sideways).
+       */
+      simWalk: (x: number, z: number, stopAt = 1, maxSteps = 4000) => {
+        const p = this.player.position;
+        const sx = p.x;
+        const sz = p.z;
+        const len = Math.hypot(x - sx, z - sz) || 1;
+        let stray = 0;
+        let best = Infinity;
+        let since = 0;
+        let steps = 0;
+        const move = { x: 0, y: 1, run: false };
+        for (; steps < maxSteps; steps++) {
+          const dx = x - p.x;
+          const dz = z - p.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= stopAt) break;
+          if (d < best - 0.01) {
+            best = d;
+            since = 0;
+          } else if (++since > 60) break;
+          this.player.update(0.05, move, Math.atan2(-dx, -dz), this.elapsed);
+          stray = Math.max(stray, Math.abs(((p.x - sx) * (z - sz) - (p.z - sz) * (x - sx)) / len));
+        }
+        this.rig.snap(p);
+        this.social.forceSend();
+        const left = Math.hypot(x - p.x, z - p.z);
+        return { reached: left <= stopAt + 0.05, left: +left.toFixed(2), stray: +stray.toFixed(2), steps, x: +p.x.toFixed(2), z: +p.z.toFixed(2) };
+      },
       /** Skip the fade between looks. */
       weatherSnap: () => this.world.weather.snap(),
       weatherFlashSoon: () => this.world.weather.flashSoon(),
@@ -1345,6 +1388,7 @@ export class Game {
       outdoor: !this.inCloset && !this.inLibrary,
       covered: this.sheetCovers,
       quality: this.quality,
+      focus: this.player.position,
     });
 
     // 5. Today's word, ambience, HUD

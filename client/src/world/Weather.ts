@@ -6,6 +6,7 @@ import { LANDMARKS } from './config';
 import type { DayNight } from './DayNight';
 import type { Heightfield } from './Heightfield';
 import { Particles } from './Particles';
+import { ChristmasDecor } from './Christmas';
 import { SeasonDecor, seasonOf, type SeasonInfo } from './Seasons';
 import { surfaceUniforms, windowUniforms } from './surface';
 
@@ -80,6 +81,8 @@ export interface WeatherFrame {
   /** A sheet covers the screen (render on demand). */
   covered: boolean;
   quality: GraphicsQuality;
+  /** The player (the Advent wreath's label shows when near). */
+  focus?: THREE.Vector3;
 }
 
 /**
@@ -108,6 +111,8 @@ export class Weather {
   private readonly cs = new THREE.Vector3();
   private readonly cp = new THREE.Vector3();
   private readonly decor: SeasonDecor;
+  /** Advent → Epiphany: plaza tree, wreath, path lights, Star of Bethlehem. */
+  readonly xmas: ChristmasDecor;
   /** Smoothed look (fades between kinds over a few seconds). */
   private readonly look: Look = { ...BASE };
   private target: Look = LOOKS.clear;
@@ -190,7 +195,8 @@ export class Weather {
     this.group.add(this.cloudGroup);
 
     this.decor = new SeasonDecor(field, colliders);
-    this.group.add(this.decor.group);
+    this.xmas = new ChristmasDecor(field, colliders);
+    this.group.add(this.decor.group, this.xmas.group);
     this.applySeason();
   }
 
@@ -225,6 +231,7 @@ export class Weather {
     const info = seasonOf(this.dateOverride ?? Date.now());
     this.season = info;
     this.decor.apply(info);
+    this.xmas.apply(info.advent);
     const u = surfaceUniforms;
     const m = info.month;
     if (info.season === 'autumn') {
@@ -388,7 +395,18 @@ export class Weather {
     this.clouds.material.color.setScalar(shade);
     this.clouds.material.emissiveIntensity = 0.5 * L.shade * (1 - night * 0.8) + this.flash * 0.8;
 
-    this.decor.update(f.elapsed, night, this.reducedMotion);
+    this.xmas.update({
+      dt,
+      elapsed: f.elapsed,
+      night,
+      cloud: L.cloud,
+      fogFar: L.fogFar,
+      camera: cam,
+      focus: f.focus ?? null,
+      reducedMotion: this.reducedMotion,
+      covered: f.covered,
+      quality: f.quality,
+    });
 
     // Interiors: the window panes show the same weather.
     const w = windowUniforms;
@@ -437,6 +455,7 @@ export class Weather {
       sunIntensity: +scene.sunOut.toFixed(3),
       seasonTint: { season: surfaceUniforms.uSeason.value, amount: surfaceUniforms.uSeasonAmt.value },
       decor: this.decor.describe(),
+      xmas: this.xmas.describe(),
       window: { rain: +windowUniforms.uRain.value.toFixed(2), snow: +windowUniforms.uSnow.value.toFixed(2), grey: +windowUniforms.uGrey.value.toFixed(2) },
       rainLevel: +this.rainLevel.toFixed(2),
     };
@@ -448,5 +467,6 @@ export class Weather {
     this.clouds.material.dispose();
     this.clouds.dispose();
     this.decor.dispose();
+    this.xmas.dispose();
   }
 }

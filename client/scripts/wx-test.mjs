@@ -1,7 +1,7 @@
 // 서울 날씨 + seasons: the server's weather (test override, never MET Norway in tests) reaches every
 // client in welcome and live; each kind changes the scene (particles, fog, clouds, light, snow cover,
 // wet ground), the HUD clock card ("서울 비 · 12°C") and the 골방/도서관 windows; particle counts follow
-// ⚙ 🎨 화면 quality and render-on-demand; seasons and the Christmas window follow the (fake) KST date;
+// ⚙ 🎨 화면 quality and render-on-demand; seasons and the Advent–Christmas window follow the (fake) KST date;
 // reduced motion has no lightning flashes; the phone HUD (portrait and landscape) doesn't overlap.
 // Screenshots: docs/screenshots/wx-*.png.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/wx-test.mjs
@@ -199,10 +199,10 @@ try {
   d = await season('2026-07-20');
   check('summer: no tint; fireflies wait for the night', d.season === 'summer' && d.seasonTint.amount === 0 && d.counts.fireflies === 0);
   const xmas = [];
-  for (const date of ['2026-12-17', '2026-12-18', '2026-12-25', '2026-12-26', '2026-12-27']) xmas.push((await season(date)).christmas);
-  check('Christmas window is Dec 18–26 (KST)', JSON.stringify(xmas) === '[false,true,true,true,false]', JSON.stringify(xmas));
+  for (const date of ['2026-11-28', '2026-11-29', '2026-12-25', '2027-01-06', '2027-01-07']) xmas.push((await season(date)).christmas);
+  check('Christmas window is the 1st Sunday of Advent → Jan 6 (KST; details in xmas-test)', JSON.stringify(xmas) === '[false,true,true,true,false]', JSON.stringify(xmas));
   d = await season('2026-12-24');
-  check('Christmas: a star and lights on the signpost and around the campfire', d.decor.christmas && d.decor.bulbs > 40);
+  check('Christmas: lights on the signpost, the campfire and the paths, the plaza tree and wreath', d.christmas && d.xmas.bulbs > 40 && d.xmas.tree.collider);
   await D.evaluate(() => window.__WORLDS_TEST__.weatherDate(null));
 
   step('interiors');

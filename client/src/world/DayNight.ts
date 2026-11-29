@@ -169,7 +169,7 @@ export class DayNight {
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly fixedHours: number | null,
+    private fixedHours: number | null,
     shadows: boolean,
   ) {
     this.group.name = 'sky';
@@ -331,6 +331,12 @@ export class DayNight {
     this.stars.material.opacity = this.baseStars * (1 - w.cloud);
     this.sunDisc.material.opacity = this.baseSunDisc * veil;
     this.moonDisc.material.opacity = this.baseMoonDisc * veil;
+  }
+
+  /** Test hook: pin the clock to these KST hours (null: the real clock). */
+  setFixedHours(h: number | null): void {
+    this.fixedHours = h;
+    this.compute(true);
   }
 
   /** Keep sky elements centred on the camera and the shadow frustum on the player. */
