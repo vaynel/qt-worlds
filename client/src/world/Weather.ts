@@ -6,7 +6,9 @@ import { LANDMARKS } from './config';
 import type { DayNight } from './DayNight';
 import type { Heightfield } from './Heightfield';
 import { Particles } from './Particles';
+import { nativityClock } from '../../../shared/nativity';
 import { ChristmasDecor } from './Christmas';
+import { NativityWorld } from './Nativity';
 import { SeasonDecor, seasonOf, type SeasonInfo } from './Seasons';
 import { surfaceUniforms, windowUniforms } from './surface';
 
@@ -113,6 +115,10 @@ export class Weather {
   private readonly decor: SeasonDecor;
   /** Advent → Epiphany: plaza tree, wreath, path lights, Star of Bethlehem. */
   readonly xmas: ChristmasDecor;
+  /** 성탄 이야기: the nativity story's places and figures (Advent → Epiphany). */
+  readonly nativity: NativityWorld;
+  /** When the test date was set (the story's clock runs on from it). */
+  private dateSetAt = 0;
   /** Smoothed look (fades between kinds over a few seconds). */
   private readonly look: Look = { ...BASE };
   private target: Look = LOOKS.clear;
@@ -196,7 +202,8 @@ export class Weather {
 
     this.decor = new SeasonDecor(field, colliders);
     this.xmas = new ChristmasDecor(field, colliders);
-    this.group.add(this.decor.group, this.xmas.group);
+    this.nativity = new NativityWorld(field, colliders);
+    this.group.add(this.decor.group, this.xmas.group, this.nativity.group);
     this.applySeason();
   }
 
@@ -213,6 +220,7 @@ export class Weather {
   /** Test hook: pretend it's this KST date (null: the real clock). */
   setDate(ms: number | null) {
     this.dateOverride = ms;
+    this.dateSetAt = performance.now();
     this.seasonCheck = -Infinity;
   }
 
@@ -232,6 +240,7 @@ export class Weather {
     this.season = info;
     this.decor.apply(info);
     this.xmas.apply(info.advent);
+    this.nativity.apply(nativityClock(this.storyNow()) !== null);
     const u = surfaceUniforms;
     const m = info.month;
     if (info.season === 'autumn') {
@@ -247,6 +256,11 @@ export class Weather {
       u.uSeason.value = 0;
       u.uSeasonAmt.value = 0;
     }
+  }
+
+  /** The story's clock: the real time, or a test date that keeps running from when it was set. */
+  storyNow(): number {
+    return this.dateOverride === null ? Date.now() : this.dateOverride + (performance.now() - this.dateSetAt);
   }
 
   get label(): { name: string } {
@@ -407,6 +421,19 @@ export class Weather {
       covered: f.covered,
       quality: f.quality,
     });
+    if (f.outdoor) {
+      this.nativity.update({
+        dt,
+        elapsed: f.elapsed,
+        ms: this.storyNow(),
+        night,
+        camera: cam,
+        focus: f.focus ?? null,
+        reducedMotion: this.reducedMotion,
+        covered: f.covered,
+        quality: f.quality,
+      });
+    }
 
     // Interiors: the window panes show the same weather.
     const w = windowUniforms;
@@ -456,6 +483,7 @@ export class Weather {
       seasonTint: { season: surfaceUniforms.uSeason.value, amount: surfaceUniforms.uSeasonAmt.value },
       decor: this.decor.describe(),
       xmas: this.xmas.describe(),
+      nativity: this.nativity.describe(),
       window: { rain: +windowUniforms.uRain.value.toFixed(2), snow: +windowUniforms.uSnow.value.toFixed(2), grey: +windowUniforms.uGrey.value.toFixed(2) },
       rainLevel: +this.rainLevel.toFixed(2),
     };
@@ -468,5 +496,6 @@ export class Weather {
     this.clouds.dispose();
     this.decor.dispose();
     this.xmas.dispose();
+    this.nativity.dispose();
   }
 }

@@ -20,6 +20,8 @@ export interface PushPrefs {
   /** 📔 밤 일기 알림 (default off) and its time. */
   diary?: boolean;
   diaryTime?: string;
+  /** 🌟 성탄 이야기 알림 (default on): a new scene of the nativity story, Advent to Jan 6. */
+  nativity?: boolean;
 }
 
 /** 밤 일기 알림: evenings, every 30 minutes (17:00 … 23:30). */
@@ -207,6 +209,8 @@ export class NotifySettings {
     const prayer = toggle('notify-prayer', '🤲 기도하기', prefs.prayer, (v) => void save({ prayer: v }));
     const amen = toggle('notify-amen', '🙏 아멘', prefs.amen !== false, (v) => void save({ amen: v }));
     const record = toggle('notify-record', '📌 기록하기', prefs.record !== false, (v) => void save({ record: v }));
+    const nativity = toggle('notify-nativity', '🌟 성탄 이야기 알림', prefs.nativity !== false, (v) => void save({ nativity: v }));
+    const nativityRow = el('p', 'settings-hint', '대림절부터 주현절까지 이야기의 새 장면이 시작될 때 (아침 8시, 성탄 전야는 저녁 7시)');
     const props = toggle('notify-props', '⏰ 소품 만료 알림 (끝나기 10분 전)', prefs.props !== false, (v) => void save({ props: v }));
     // 이야기 도서관 (L-B).
     const library = toggle('notify-library', '📚 내 이야기 소식 (공감, 30분에 한 번 모아서)', prefs.library !== false, (v) => void save({ library: v }));
@@ -248,6 +252,8 @@ export class NotifySettings {
     this.head(
       daily.row,
       timeRow,
+      nativity.row,
+      nativityRow,
       props.row,
       el('p', 'settings-section notify-section', '🏮 내 등불 반응 (15분에 한 번 모아서)'),
       prayer.row,

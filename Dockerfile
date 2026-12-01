@@ -43,7 +43,7 @@ COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/server/scripts server/scripts
 COPY --from=build /app/client/dist client/dist
 # The Bible text is baked into the image (read-only, ~6 MB); the DB lives in /data.
-COPY data/bible-krv.json data/curated-verses.json data/
+COPY data/bible-krv.json data/curated-verses.json data/nativity-plan.json data/
 RUN mkdir -p /data/backups && chown -R node:node /data
 USER node
 VOLUME ["/data"]

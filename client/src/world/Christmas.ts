@@ -68,7 +68,7 @@ interface Bulb {
 }
 
 /** Non-indexed, uv-less, vertex-coloured copy (so everything merges into one mesh). */
-function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g.clone();
   g.dispose();
   out.deleteAttribute('uv');
@@ -81,7 +81,7 @@ function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   return out;
 }
 
-function glowTexture(): THREE.CanvasTexture {
+export function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;

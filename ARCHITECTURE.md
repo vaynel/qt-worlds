@@ -35,7 +35,7 @@ Line counts are approximate, as of 2026-11-13.
 | `net/NetClient.ts` | 520 | The WebSocket client: hello/welcome, reconnects, message dispatch. |
 | `net/RemotePlayers.ts` | 360 | Interpolated remote avatars from snapshots. |
 | `net/api.ts` | 60 | `api<T>(method, path, body)`: a fetch wrapper (cookies, JSON, errors). |
-| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `Interior` (골방), `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees), `advent.ts` + `Christmas` (대림절 → 주현절 by KST date: the plaza tree, the Advent wreath, path string lights, the Star of Bethlehem), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
+| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `Interior` (골방), `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees), `advent.ts` + `Christmas` (대림절 → 주현절 by KST date: the plaza tree, the Advent wreath, path string lights, the Star of Bethlehem), `Nativity` + `nativityStory.ts` + `nativityLayout.ts` (성탄 이야기 in biblical order, same window: Nazareth, Elizabeth's house, Bethlehem with the inn and the stable, the shepherds' field and the roads between them, built on entry and disposed after; the figures' places are a pure function of the KST time; tap/E opens `ui/NativityCard`; the sites are flattened and kept clear of trees all year in `Heightfield`/`ChunkManager`), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
 | `entities/*` | ~1,300 | `Avatar` (meshes and outfit textures), `PlayerController`, `Props`. |
 | `systems/*` | ~370 | `Input` (keyboard, touch joystick), `CameraRig`. |
 | `ui/LibraryView.ts` | 1,490 | Library sheets: bookcases, reader, writer, diary/photos, letters, 받은 편지 inbox, reports. |
@@ -68,18 +68,19 @@ Line counts are approximate, as of 2026-11-13.
 | `campfireVoice.ts` | 190 | 🔥 campfire voice reports and automatic mutes (3 reporters / 10 min → 24 h, repeat → 7 days), admin list, export, sweep. |
 | `library.ts`, `letters.ts`, `diary.ts`, `shots.ts`, `footprints.ts` | 590 / 540 / 160 / 250 / 150 | 이야기 도서관: books, letters, diary drafts, screenshots, 발자취. |
 | `shop.ts`, `looks.ts` | 455 / 330 | 나눔 소품 가게 (windows, stock, idempotent rentals); 꾸미기 (appearance, drawn outfits, reports). |
-| `push.ts` | 560 | Web Push: subscriptions, preferences, daily/🏮 lantern reactions (prayer/amen/record, merged)/prop/story/letter/reply/diary kinds. |
-| `dailyWord.ts` | 400 | 오늘의 말씀 from the baked Bible text (`data/bible-krv.json`, `data/curated-verses.json`). |
+| `push.ts` | 560 | Web Push: subscriptions, preferences, daily/🏮 lantern reactions (prayer/amen/record, merged)/prop/story/letter/reply/diary kinds, and 🌟 성탄 이야기 (one notice per new nativity scene, 08:00 KST / the birth 19:00 Dec 24, claimed per account in `nativity_push`; one in-app `nativity` toast to everyone online per scene, claimed in `nativity_notices`). |
+| `dailyWord.ts` | 400 | 오늘의 말씀 from the baked Bible text (`data/bible-krv.json`, `data/curated-verses.json`); from the 1st Sunday of Advent to Jan 6 the 성탄 이야기 reading plan (`data/nativity-plan.json`, validated at startup) and the scripture cards for `GET /api/nativity/scene`. |
 | `rateLimit.ts` | 20 | `TokenBucket` for WebSocket messages. |
 | `scripts/backup.mjs` | 170 | Online SQLite backup plus the photo mirror and `--restore-photos`. |
-| `test/*.test.mjs` | 250 | `node --test` unit tests against `dist/` (curated verses, trusted proxies, KST day change, static encodings). |
+| `test/*.test.mjs` | 250 | `node --test` unit tests against `dist/` (curated verses, the nativity schedule/plan/notices, lantern pushes, trusted proxies, KST day change, static encodings). |
 
 ### Shared (`shared/protocol.ts`, 1,030 lines)
 
 Wire types (`ClientMessage`, `ServerMessage`), `parseClientMessage` (server-side validation), world coordinates and
 seats (`CAMPFIRE`, `MATS`, `BENCH_SEATS`, `DESK_SEATS`, `LIBRARY_DOOR`, `seatSpot`), KST helpers (`kstDateOf`,
 `kstTimeOf`, `kstDayNumber`, `seoulDate`), the shop catalogue and windows, library and letter types, `TERMS_VERSION`,
-and the PII detector. The server compiles it into `server/dist/shared/`.
+and the PII detector. `shared/nativity.ts`: the 성탄 이야기 schedule by KST instant (scenes, notice windows, scripture
+cards, the daily-word plan slots), used by the client, the server and the tests. The server compiles both into `server/dist/shared/`.
 
 ### Other
 
@@ -241,6 +242,7 @@ Which suite covers what:
 | la / lb | library (books, desks, photos, 발자취, the photo viewer); letters, inbox, backups |
 | wx | 서울 날씨 (every kind: particles, fog, clouds, HUD, interiors), quality scaling, render on demand, seasons and Christmas, reduced motion, phone HUD |
 | xmas | 대림절과 성탄: the Advent → Christmas → afterglow timeline (other years too), wreath candles and label, tree topper, the Star of Bethlehem vs day/cloud/fog, bulbs by quality, render on demand, walks along every path (no colliders), tree/wreath colliders, the letter, phone HUD |
+| nat | 성탄 이야기: every scene of the timeline (other years too), angels and the baby only at their times, monotonic travel (week 3, Dec 26 – Jan 5) and real-time walking legs, nothing before Advent or from Jan 7 (no colliders), walks from the plaza to Bethlehem, the field, Nazareth and Elizabeth's house through the figures, tap/E scripture cards, quality counts, render on demand, the nativity daily-word plan, per-scene push once at its hour (pref off → none) and the toast, the phone HUD |
 | ev | 😊 표현 (emotes) and 🔥 campfire public voice (relay-only ICE through a local mini TURN, reports, admin, layout) |
 | st | 📊 운영 통계 `/admin`: 404 for guests/non-admins, retention/cohort/funnel numbers on seeded days, privacy deep scan, guest/device counters, export/탈퇴 of `active_days`, phone/desktop/dark layout |
 | smoke | the fast cross-section above |

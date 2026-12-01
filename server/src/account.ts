@@ -134,7 +134,7 @@ export class AccountService {
       last_ok_at: number | null;
     }[];
     const prefs = this.db
-      .prepare('SELECT daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time, updated_at FROM push_prefs WHERE user_id = ?')
+      .prepare('SELECT daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time, nativity, updated_at FROM push_prefs WHERE user_id = ?')
       .get(userId) as
       | {
           daily: number;
@@ -148,6 +148,7 @@ export class AccountService {
           replies: number;
           diary: number;
           diary_time: number;
+          nativity: number;
           updated_at: number;
         }
       | undefined;
@@ -238,6 +239,7 @@ export class AccountService {
               letterReplies: prefs.replies === 1,
               nightDiary: prefs.diary === 1,
               nightDiaryTimeMinutes: prefs.diary_time,
+              nativityStory: prefs.nativity === 1,
               updatedAt: iso(prefs.updated_at),
             }
           : null,

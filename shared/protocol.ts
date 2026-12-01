@@ -537,6 +537,8 @@ export type ServerMessage =
   | { t: 'letters'; unread: number; toast?: string; storyId?: number }
   /** 🏮 내 등불 반응 (only to the author's own connections): fixed text with counts, never who or which lantern. */
   | { t: 'lanternNotice'; text: string }
+  /** 🌟 성탄 이야기: a new nativity scene began (fixed text, to everyone online, once per scene). */
+  | { t: 'nativity'; scene: string; text: string }
   | { t: 'error'; code: ErrorCode; message: string };
 
 // ------------------------------------------------------------------ validation

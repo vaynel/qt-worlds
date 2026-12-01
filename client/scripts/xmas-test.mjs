@@ -126,7 +126,9 @@ try {
   step('advent week 1');
   x = await at(D, '2026-11-29T20:00');
   check('advent week 1: soft topper, star faint but visible at night', x.topper > 0.2 && x.topper < 0.5 && x.starVisible && x.star > 0.2 && x.star < 0.5, JSON.stringify(x));
-  check('tree and wreath colliders are added (only those two)', x.tree.collider && x.wreath.collider && x.colliders === baseColliders + 2, `${baseColliders} → ${x.colliders}`);
+  // The shared list also holds the 성탄 이야기 houses (same window, nat-test checks them): count those apart.
+  const natColliders = (await debug(D)).wx.nativity.colliders;
+  check('tree and wreath colliders are added (only those two besides the nativity places)', x.tree.collider && x.wreath.collider && x.colliders === baseColliders + 2 + natColliders, `${baseColliders} → ${x.colliders} (nativity ${natColliders})`);
   const wk1Star = x.star;
   const wk1Glow = x.topperGlow;
   await teleport(D, { x: 0, z: 9 });

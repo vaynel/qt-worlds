@@ -570,6 +570,24 @@ export const MIGRATIONS: string[] = [
   )
   WHERE removed_at IS NULL AND created_at >= (CAST(strftime('%s','now') AS INTEGER) * 1000 - 5 * 86400000);
   `,
+  // v17: 🌟 성탄 이야기 알림 (default on). From the 1st Sunday of Advent to Jan 6, a
+  // gentle notice when a new scene of the nativity story begins. nativity_push
+  // claims one push per scene ("2026-birth") per account; nativity_notices claims
+  // the one in-app toast broadcast per scene, so a restart never repeats either.
+  `
+  ALTER TABLE push_prefs ADD COLUMN nativity INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE IF NOT EXISTS nativity_push (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scene_key TEXT NOT NULL,
+    sent_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, scene_key)
+  );
+  CREATE INDEX IF NOT EXISTS nativity_push_sent ON nativity_push(sent_at);
+  CREATE TABLE IF NOT EXISTS nativity_notices (
+    scene_key TEXT PRIMARY KEY,
+    sent_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path = defaultDbPath()): DB {

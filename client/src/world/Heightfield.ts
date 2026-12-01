@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
 import { CELL_SIZE, LANDMARKS, PALETTE, PLAZA, WATER_LEVEL, type LandmarkDef } from './config';
+import { NAT_SITES } from './nativityLayout';
 import { mulberry32 } from './random';
 
 interface PathSegment {
@@ -114,6 +115,12 @@ export class Heightfield {
         const target = l.id === 'lanternHill' ? l.height - d * 0.06 : l.height;
         h += (target - h) * t;
       }
+    }
+    // 성탄 이야기 places (nativityLayout.ts): flat all year, so the season never rebuilds terrain.
+    for (const s of NAT_SITES) {
+      const d = Math.hypot(x - s.x, z - s.z);
+      const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
+      if (t > 0) h += (s.height - h) * t;
     }
     return h;
   }

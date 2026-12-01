@@ -1,6 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  NATIVITY_CARD_IDS,
+  NATIVITY_CARDS,
+  NATIVITY_PLAN_LENGTHS,
+  nativityPlanSlot,
+  type NativityCardId,
+  type NativityCardText,
+  type NativityPlanSegment,
+} from '../../shared/nativity.js';
 import type { PassageVerse, WordPassage } from '../../shared/protocol.js';
 
 interface BibleBook {
@@ -169,6 +178,22 @@ function findCuratedFile(bibleFile: string): string | null {
   return existsSync(candidate) ? candidate : null;
 }
 
+function findNativityFile(bibleFile: string): string | null {
+  if (process.env.NATIVITY_PLAN_PATH) return existsSync(process.env.NATIVITY_PLAN_PATH) ? process.env.NATIVITY_PLAN_PATH : null;
+  const candidate = resolve(dirname(bibleFile), 'nativity-plan.json');
+  return existsSync(candidate) ? candidate : null;
+}
+
+/** A resolved short reference (one chapter, consecutive verses). */
+interface ResolvedRef {
+  ref: string;
+  book: number;
+  chapter: number;
+  start: number;
+  end: number;
+  index: number;
+}
+
 function findBibleFile(): string {
   if (process.env.BIBLE_PATH) return process.env.BIBLE_PATH;
   // Works from src/ (tsx) and dist/server/src/ (built): walk up to the repo's data/.
@@ -197,8 +222,13 @@ export class DailyWord {
   /** Problems found while validating the curated file (logged at startup). */
   readonly curatedErrors: string[] = [];
   readonly mode: 'curated' | 'rules';
+  /** 성탄 이야기 reading plan (data/nativity-plan.json), per segment; null = an invalid entry (that day falls back to the curated pool). */
+  private readonly nativityPlan = new Map<NativityPlanSegment, (ResolvedRef | null)[]>();
+  /** Problems found while validating the nativity plan and the scripture cards (logged at startup). */
+  readonly nativityErrors: string[] = [];
+  private readonly cards = new Map<NativityCardId, NativityCardText>();
 
-  constructor(path = findBibleFile(), curatedPath: string | null | undefined = undefined) {
+  constructor(path = findBibleFile(), curatedPath: string | null | undefined = undefined, nativityPath: string | null | undefined = undefined) {
     const file = JSON.parse(readFileSync(path, 'utf-8')) as BibleFile;
     this.verses = file.verses;
     this.translation = file.meta.translation || '개역한글판';
@@ -210,6 +240,103 @@ export class DailyWord {
     const cp = curatedPath === undefined ? findCuratedFile(path) : curatedPath;
     if (cp) this.loadCurated(cp);
     this.mode = this.curated.length > 0 ? 'curated' : 'rules';
+    const np = nativityPath === undefined ? findNativityFile(path) : nativityPath;
+    if (np) this.loadNativity(np);
+    this.buildCards();
+  }
+
+  private byNameMap: Map<string, number> | null = null;
+
+  /** "책이름 장:절" or "책이름 장:절-절" (at most `maxVerses`), checked against the Bible file; an error string otherwise. */
+  private resolveRef(raw: unknown, maxVerses: number): ResolvedRef | string {
+    const ref = typeof raw === 'string' ? raw.trim() : '';
+    if (!this.byNameMap) {
+      this.byNameMap = new Map();
+      for (const [num, name] of this.books) this.byNameMap.set(name, num);
+    }
+    if (!this.positions) {
+      this.positions = new Map();
+      this.verses.forEach((v, i) => this.positions!.set(`${v.book}:${v.chapter}:${v.verse}`, i));
+    }
+    const m = REF_RE.exec(ref);
+    const book = m ? this.byNameMap.get(m[1]) : undefined;
+    if (!m || !book) return `bad reference: ${JSON.stringify(raw)}`;
+    const chapter = Number(m[2]);
+    const start = Number(m[3]);
+    const end = m[4] ? Number(m[4]) : start;
+    if (end < start || end - start >= maxVerses) return `bad range (max ${maxVerses} verses): ${ref}`;
+    const index = this.positions.get(`${book}:${chapter}:${start}`);
+    for (let v = start; v <= end; v++) {
+      const i = this.positions.get(`${book}:${chapter}:${v}`);
+      if (i === undefined || this.verses[i].placeholder) return `no such verse(s): ${ref}`;
+    }
+    return { ref, book, chapter, start, end, index: index! };
+  }
+
+  /** data/nativity-plan.json: every segment has its exact length and every entry is a valid ≤ 3-verse reference. */
+  private loadNativity(file: string) {
+    let segments: Record<string, unknown> | undefined;
+    try {
+      segments = (JSON.parse(readFileSync(file, 'utf-8')) as { segments?: Record<string, unknown> }).segments;
+    } catch (err) {
+      this.nativityErrors.push(`cannot read ${file}: ${(err as Error).message}`);
+      return;
+    }
+    if (!segments || typeof segments !== 'object') {
+      this.nativityErrors.push(`${file}: "segments" must be an object`);
+      return;
+    }
+    for (const [segment, length] of Object.entries(NATIVITY_PLAN_LENGTHS) as [NativityPlanSegment, number][]) {
+      const list = segments[segment];
+      if (!Array.isArray(list)) {
+        this.nativityErrors.push(`segment ${segment}: missing`);
+        continue;
+      }
+      if (list.length !== length) this.nativityErrors.push(`segment ${segment}: ${list.length} entries, expected ${length}`);
+      this.nativityPlan.set(
+        segment,
+        list.slice(0, length).map((raw) => {
+          const r = this.resolveRef(raw, 3);
+          if (typeof r === 'string') {
+            this.nativityErrors.push(`${segment}: ${r}`);
+            return null;
+          }
+          return r;
+        }),
+      );
+    }
+    for (const key of Object.keys(segments)) if (!(key in NATIVITY_PLAN_LENGTHS)) this.nativityErrors.push(`unknown segment: ${key}`);
+  }
+
+  /** The nativity plan's entry for a date, or null (outside the window, or no valid entry). */
+  nativityRefFor(date: string): string | null {
+    const slot = nativityPlanSlot(date);
+    if (!slot) return null;
+    return this.nativityPlan.get(slot.segment)?.[slot.index]?.ref ?? null;
+  }
+
+  /** The scripture cards (shared/nativity.ts NATIVITY_CARDS), texts from the Bible file. */
+  private buildCards() {
+    for (const id of NATIVITY_CARD_IDS) {
+      const def = NATIVITY_CARDS[id];
+      const verses: { ref: string; text: string }[] = [];
+      for (const raw of def.refs) {
+        const r = this.resolveRef(raw, 4);
+        if (typeof r === 'string') {
+          this.nativityErrors.push(`card ${id}: ${r}`);
+          continue;
+        }
+        const texts: string[] = [];
+        for (let k = 0; k <= r.end - r.start; k++) texts.push(this.verses[r.index + k].text);
+        verses.push({ ref: r.ref, text: texts.join(' ') });
+      }
+      this.cards.set(id, { id, emoji: def.emoji, title: def.title, passage: def.passage, verses, translation: this.translation });
+    }
+  }
+
+  /** One 성탄 이야기 scripture card, or null for an unknown id. */
+  nativityCard(id: string): NativityCardText | null {
+    return this.cards.get(id as NativityCardId) ?? null;
   }
 
   /** Parse and validate every reference; invalid ones are reported and skipped. */
@@ -365,6 +492,15 @@ export class DailyWord {
   forDate(date: string): WordPassage {
     const hit = this.cache.get(date);
     if (hit) return hit;
+    // 성탄 이야기: from the 1st Sunday of Advent through Jan 6, the reading plan in story order.
+    const slot = nativityPlanSlot(date);
+    const n = slot ? this.nativityPlan.get(slot.segment)?.[slot.index] : null;
+    if (n) {
+      const word = this.passage(date, n.book, n.chapter, n.index, n.end - n.start + 1);
+      if (this.cache.size > 64) this.cache.clear();
+      this.cache.set(date, word);
+      return word;
+    }
     if (this.mode === 'curated') {
       const c = this.curated[this.curatedIndexFor(date)];
       const word = this.passage(date, c.book, c.chapter, c.index, c.end - c.start + 1);

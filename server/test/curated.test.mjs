@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { DailyWord } from '../dist/server/src/dailyWord.js';
 
 const dw = new DailyWord();
+// The pool alone (no 성탄 이야기 plan, which replaces Advent–Epiphany dates; see nativity.test.mjs).
+const pool = new DailyWord(undefined, undefined, null);
 const day = (n) => new Date(Date.UTC(2026, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
 
 test('curated file loads with no invalid references', () => {
@@ -16,7 +18,7 @@ test('no repeats until the pool is exhausted (two cycles, incl. dates before the
   const n = dw.curatedSize;
   for (const offset of [0, n, -n]) {
     const refs = new Set();
-    for (let i = 0; i < n; i++) refs.add(dw.forDate(day(offset + i)).ref);
+    for (let i = 0; i < n; i++) refs.add(pool.forDate(day(offset + i)).ref);
     assert.equal(refs.size, n, `cycle at ${offset}`);
   }
 });

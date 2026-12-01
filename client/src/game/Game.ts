@@ -10,6 +10,10 @@ import { ApiError } from '../net/api';
 import { LocalWordBookStore, ServerWordBookStore, type MeditationPlace, type WordBookStore } from '../storage/WordBook';
 import { GroupsView } from '../ui/GroupsView';
 import { LanternCard } from '../ui/LanternCard';
+import { NativityCard } from '../ui/NativityCard';
+import { createNatFrame, natStory } from '../world/nativityStory';
+import { NAT_ROUTES, NAT_SITES, NAT_SPOTS, natRoute } from '../world/nativityLayout';
+import type { NativityCardId } from '../../../shared/nativity';
 import { LoginPrompt } from '../ui/LoginPrompt';
 import { button, el } from '../ui/dom';
 import { LanternField } from '../world/LanternField';
@@ -149,6 +153,9 @@ export class Game {
   private tapStart: { x: number; y: number; t: number } | null = null;
   private readonly lanterns: LanternField;
   private readonly lanternCard: LanternCard;
+  /** 성탄 이야기 scripture cards (tap a scene of the nativity story, or E beside it). */
+  private readonly nativityCard = new NativityCard();
+  private nearNativity: NativityCardId | null = null;
   private readonly groupsView: GroupsView;
   private readonly loginPrompt = new LoginPrompt();
   private readonly store: WordBookStore;
@@ -330,6 +337,7 @@ export class Game {
       },
       // 🏮 내 등불 반응 (batched, fixed text); the lantern counts update via the 'lantern' message.
       lanternNotice: (text) => this.hud.toast(text, this.elapsed, 5),
+      nativity: (_scene, text) => this.hud.toast(text, this.elapsed, 6),
       groupChat: (m) => this.groupsView.receive(m),
       groupChatUpdate: (m) => this.groupsView.update(m),
       groupRead: (gid) => this.groupsView.readElsewhere(gid),
@@ -467,7 +475,7 @@ export class Game {
         return;
       }
       if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 8 && performance.now() - s0.t < 450) {
-        if (!this.devotion.tap(e.clientX, e.clientY, canvas) && !this.tapLantern(e.clientX, e.clientY)) this.tapPerson(e.clientX, e.clientY);
+        if (!this.devotion.tap(e.clientX, e.clientY, canvas) && !this.tapLantern(e.clientX, e.clientY) && !this.tapNativity(e.clientX, e.clientY)) this.tapPerson(e.clientX, e.clientY);
       }
     });
     // Typing must not leave movement keys "held".
@@ -610,6 +618,7 @@ export class Game {
     if (this.player.seat < 0 && this.nearDoor()) return this.enterCloset();
     if (this.player.seat < 0 && this.nearLibraryDoor()) return this.enterLibrary();
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearLantern !== null) return void this.openLantern(this.nearLantern);
+    if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearNativity) return void this.openNativity(this.nearNativity);
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearShop) return this.openShop();
     this.social.toggleSeat();
   }
@@ -684,6 +693,28 @@ export class Game {
       return true;
     }
     void this.openLantern(id);
+    return true;
+  }
+
+  private async openNativity(id: NativityCardId) {
+    try {
+      await this.nativityCard.open(id);
+    } catch (err) {
+      this.hud.toast(err instanceof ApiError ? err.message : '말씀을 불러오지 못했어요.', this.elapsed);
+    }
+  }
+
+  /** Tap on a scene of the nativity story (in season): its scripture card. True when one was hit. */
+  private tapNativity(clientX: number, clientY: number): boolean {
+    const nat = this.world.weather.nativity;
+    if (!nat.active) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const p = this.player.position;
+    const card = nat.pick(this.raycaster.ray, p.x, p.z);
+    if (!card) return false;
+    void this.openNativity(card);
     return true;
   }
 
@@ -1058,6 +1089,43 @@ export class Game {
         }
         this.world.weather.setDate(Date.parse(`${iso.slice(0, 10)}T${at}:00+09:00`));
       },
+      /** 성탄 이야기: the story at any KST instant ('2026-12-24T21:00'), pure (no rendering). */
+      natAt: (iso: string, shepherds = 3) => {
+        const f = createNatFrame();
+        const c = natStory(Date.parse(`${iso.length <= 10 ? `${iso}T12:00` : iso}:00+09:00`), f, shepherds);
+        const a = (x: { on: boolean; x: number; z: number; pose: string; dist: number; speed: number; yaw: number }) =>
+          x.on ? { on: true, x: +x.x.toFixed(2), z: +x.z.toFixed(2), pose: x.pose, dist: +x.dist.toFixed(2), speed: x.speed, yaw: +x.yaw.toFixed(2) } : { on: false };
+        return {
+          on: f.on,
+          scene: f.scene,
+          sceneDay: f.sceneDay,
+          sceneDays: c?.sceneDays ?? 0,
+          people: Object.fromEntries(Object.entries(f.people).map(([k, v]) => [k, a(v)])),
+          donkey: a(f.donkey),
+          camels: f.camels.map(a),
+          angel: f.angel.on ? { on: true, x: f.angel.x, z: f.angel.z, y: f.angel.y } : { on: false },
+          host: f.host,
+          flock: f.flock.on,
+          baby: f.baby,
+          fires: f.fires.filter((x) => x.on).length,
+          beam: f.beam,
+          gifts: f.gifts,
+          anchors: f.anchors.slice(0, f.anchorCount).map((x) => ({ ...x })),
+        };
+      },
+      natLayout: () => ({
+        sites: NAT_SITES.map((s) => ({ ...s })),
+        routes: NAT_ROUTES.map((r) => ({ id: r.id, length: natRoute(r.id).length, points: r.points.map((p) => [p[0], p[1]]) })),
+        spots: JSON.parse(JSON.stringify(NAT_SPOTS)),
+      }),
+      /** Screen point of a scene's card spot (tap it like a player would), or null. */
+      natScreen: (card: NativityCardId) => {
+        const a = this.world.weather.nativity.anchorOf(card);
+        if (!a) return null;
+        const v = new THREE.Vector3(a.x, a.y, a.z).project(this.camera);
+        const r = this.canvas.getBoundingClientRect();
+        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height, z: v.z };
+      },
       /** Pin the sky clock to these KST hours (null: real time); same as ?time= but live. */
       timeOfDay: (h: number | null) => this.world.dayNight.setFixedHours(h),
       /**
@@ -1124,6 +1192,12 @@ export class Game {
       ownTag: (show: boolean) => {
         this.ownTagHidden = !show;
         if (!show) this.localTag?.hide();
+      },
+      /** Hide our own avatar (story screenshots framed on the scene). */
+      selfVisible: (v: boolean) => {
+        this.player.avatar.root.visible = v;
+        if (!v) this.localTag?.hide();
+        this.ownTagHidden = !v;
       },
       /** Turn our avatar (screenshots). */
       face: (yaw: number) => {
@@ -1521,10 +1595,12 @@ export class Game {
     const p0 = this.player.position;
     this.nearLantern = this.player.seat < 0 ? (this.lanterns.nearest(p0.x, p0.z, LANTERN_READ_REACH)?.id ?? null) : null;
     this.nearShop = this.player.seat < 0 && Math.hypot(p0.x - SHOP_STALL.x, p0.z - SHOP_STALL.z) < SHOP_STALL.reach;
+    this.nearNativity = this.player.seat < 0 ? this.world.weather.nativity.near(p0.x, p0.z) : null;
     const shopLabel = this.shop.open ? '소품 가게 보기' : '가게 안내 보기';
     if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
     else if (this.player.seat < 0 && this.nearLibraryDoor()) this.hud.setAction(touch ? '도서관에 들어가기' : '도서관에 들어가기 (E)');
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
+    else if (!seatLabel && this.nearNativity) this.hud.setAction(touch ? '성탄 이야기 말씀 보기' : '성탄 이야기 말씀 보기 (E)');
     else if (!seatLabel && this.nearShop) this.hud.setAction(touch ? shopLabel : `${shopLabel} (E)`);
     else this.hud.setAction(seatLabel);
     this.propDock.setNearPlaza(Math.hypot(p0.x - PLAZA_CENTRE.x, p0.z - PLAZA_CENTRE.z) < 16);
@@ -1532,7 +1608,7 @@ export class Game {
 
     const p = this.player.position;
     const here = this.world.locate(p.x, p.z);
-    this.hud.setPlace(here ? here.name : '들판');
+    this.hud.setPlace(here ? here.name : (this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
 
     const dn = this.world.dayNight;
     this.hud.setClock(dn.formatClock(), dn.phase, dn.night > 0.5);
@@ -1729,6 +1805,7 @@ export class Game {
         ...this.world.weather.describe(),
         hud: document.querySelector('.clock-card .eyebrow')?.textContent ?? '',
         icon: document.getElementById('clock-icon')?.textContent ?? '',
+        nat: { near: this.nearNativity, cardOpen: this.nativityCard.isOpen, card: this.nativityCard.shown, place: this.world.weather.nativity.placeAt(p.x, p.z), action: document.getElementById('action-btn')?.hidden === false ? (document.getElementById('action-btn')?.textContent ?? '') : '' },
       },
       m9: {
         shopOpen: this.shop.open,

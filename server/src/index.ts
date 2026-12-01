@@ -50,6 +50,7 @@ try {
   if (dailyWord.mode === 'curated') log(`daily word: curated pool of ${dailyWord.curatedSize} passages`);
   else log(`daily word: curated list missing, rule-based pool of ${dailyWord.poolSize} verses`);
   for (const e of dailyWord.curatedErrors) console.error(`curated-verses.json: ${e}`);
+  for (const e of dailyWord.nativityErrors) console.error(`nativity-plan.json: ${e}`);
 } catch (err) {
   console.error('daily word disabled:', (err as Error).message);
 }
@@ -140,8 +141,10 @@ shop.events = room;
 // 🏮 내 등불 반응: toasts on the author's open pages; no push when one of them is visible.
 push.presence = (userId) => room.presence(userId);
 push.inApp = (userId, text) => room.lanternNotice(userId, text);
+// 🌟 성탄 이야기: a new scene's fixed-text toast on every open page (once per scene).
+push.inAppAll = (scene, text) => room.nativityNotice(scene, text);
 if (!ice.configured) log('TURN not configured (TURN_KEY_ID / TURN_KEY_API_TOKEN): voice uses STUN only, campfire voice is off');
-const api = new Api({ sessions, users, oidc, mock, wordbook, groups, lanterns, room, ice, chat, push, accounts, looks, shop, library, letters, footprints, shots, campfireVoice, weather, stats, testMode: TEST_MODE });
+const api = new Api({ sessions, users, oidc, mock, wordbook, groups, lanterns, room, ice, chat, push, accounts, looks, shop, library, letters, footprints, shots, campfireVoice, weather, stats, dailyWord, testMode: TEST_MODE });
 
 // WORLDS_CLIENT_DIST: tests serve a second build to simulate a deploy.
 const clientDist = process.env.WORLDS_CLIENT_DIST ? resolve(process.env.WORLDS_CLIENT_DIST) : resolve(serverRoot(), '../client/dist');

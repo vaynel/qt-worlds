@@ -728,6 +728,31 @@ export class Avatar {
     }
   }
 
+  /**
+   * Seasonal story figures (world/Nativity.ts): hang an extra mesh on the head
+   * (crown, veil, beard), the right hand (a shepherd's staff) or the body.
+   * The caller owns and disposes it.
+   */
+  attach(slot: 'head' | 'handR' | 'body', obj: THREE.Object3D): void {
+    (slot === 'head' ? this.head : slot === 'handR' ? this.armR : this.body).add(obj);
+  }
+
+  /**
+   * A warm lift for story figures at night (as if lit by the fire, a lamp or the
+   * star) so they stay readable without any light: emissive on every material.
+   */
+  setWarmth(k: number): void {
+    // Proportional to each colour, so a blue robe stays blue (a flat lift would wash it to cream).
+    for (const m of this.materials) {
+      if (m instanceof THREE.MeshLambertMaterial) m.emissive.copy(m.color).multiplyScalar(0.42 * k).offsetHSL(0, 0, 0.02 * k);
+    }
+  }
+
+  /** Turn the head left/right (an innkeeper shaking his head); animate() leaves this axis alone. */
+  setHeadYaw(yaw: number): void {
+    this.head.rotation.y = yaw;
+  }
+
   /** Current pose for tests: 'pray', 'sit' or 'stand'. */
   get pose(): 'pray' | 'sit' | 'stand' {
     return this.sitTarget ? 'sit' : this.seatedTarget ? 'pray' : 'stand';

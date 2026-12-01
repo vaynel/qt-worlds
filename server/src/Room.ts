@@ -837,6 +837,11 @@ export class Room implements RoomEvents, ShopEvents {
     }
   }
 
+  /** 🌟 성탄 이야기: a new scene began; a fixed-text toast on every open connection. */
+  nativityNotice(scene: string, text: string) {
+    for (const c of this.clients.values()) if (c.joined) this.send(c, { t: 'nativity', scene, text });
+  }
+
   /** Read on one device: tell the user's other connections (badge sync). */
   groupRead(userId: number, groupId: number, lastReadId: number) {
     for (const c of this.clients.values()) {

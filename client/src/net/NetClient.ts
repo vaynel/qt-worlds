@@ -92,6 +92,8 @@ export interface NetHandlers {
   letters(unread: number, toast: string | null, storyId: number | null): void;
   /** 🏮 내 등불 반응: fixed text (counts only) for a gentle toast. */
   lanternNotice(text: string): void;
+  /** 🌟 성탄 이야기: a new scene began (fixed text). */
+  nativity(scene: string, text: string): void;
 }
 
 /** Codes after which reconnecting would just fail again. */
@@ -270,6 +272,9 @@ export class NetClient {
         break;
       case 'lanternNotice':
         this.handlers.lanternNotice?.(msg.text);
+        break;
+      case 'nativity':
+        this.handlers.nativity?.(msg.scene, msg.text);
         break;
       case 'word':
         this.handlers.word?.(msg.word);
@@ -452,6 +457,9 @@ export class NetClient {
           break;
         case 'lanternNotice':
           if (typeof msg.text === 'string') this.dispatch(msg);
+          break;
+        case 'nativity':
+          if (typeof msg.text === 'string' && typeof msg.scene === 'string') this.dispatch(msg);
           break;
         case 'emote':
           if (typeof msg.id === 'string' && Number.isInteger(msg.e)) this.dispatch(msg);

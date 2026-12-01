@@ -5486,3 +5486,16 @@ body.phone-land.touch:not(.tablet) .campfire-voice-btn .cv-text {
   font-size: 0.74rem;
   color: var(--ink-soft);
 }
+
+/* ---------- 성탄 이야기: the nativity scripture card (ui/NativityCard.ts; sizes come from .lantern-card) ---------- */
+.nativity-card .nativity-title {
+  font-size: 1.05rem;
+}
+.nativity-card .book-verse + .book-verse {
+  margin-top: 12px;
+}
+.nativity-card .nativity-passage {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}

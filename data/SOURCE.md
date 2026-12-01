@@ -52,3 +52,21 @@ python3 -I data/scripts/build_bible.py
 **Fallback:** if `curated-verses.json` is missing, the server falls back to the older rule-based picker in `server/src/dailyWord.ts`.
 
 **Placeholder verses:** the source marks some verses as placeholders (`(없음)`, `상동`, `(앞절과 동일)`). They are flagged and never used.
+
+## 성탄 이야기 읽기 계획 (nativity-plan.json)
+
+From the 1st Sunday of Advent through Jan 6 (주현절), 오늘의 말씀 follows `nativity-plan.json` instead of the curated pool: one short passage a day (at most 3 verses, one chapter), in story order, aligned with the nativity scenes in the world (`shared/nativity.ts`). Isaiah and Micah's prophecies come first, then 누가복음 1 (수태고지, 마리아의 찬가), 마태복음 1 (요셉), 누가복음 2:1-20 and 마태복음 2:1-12 by Epiphany. References only; the text comes from `bible-krv.json`.
+
+**Format:** `"segments"` maps each segment to a list of references in the curated format:
+
+| Segment | Entries | Dates |
+|---|---|---|
+| `week1`, `week2`, `week3` | 7 each | from each Advent Sunday, one per day |
+| `week4` | 7 | **aligned to its end**: the last entry is Dec 24 (week 4 is 1–7 days long, so its first entries are skipped in short years) |
+| `christmas` | 1 | Dec 25 |
+| `afterglow` | 11 | Dec 26 – Jan 5 (Jan 1, the eighth day, is 누가복음 2:21) |
+| `epiphany` | 1 | Jan 6 |
+
+**Checks:** the server validates every entry at startup (segment lengths, book name, verses exist, not placeholders, ≤ 3 verses) and logs problems as `nativity-plan.json: ...`; a day whose entry is invalid falls back to the curated pool. `server/test/nativity.test.mjs` fails on any error and checks every date of the window for 2023–2030. Outside the window the curated pool resumes unchanged. The same file's location can be overridden with `NATIVITY_PLAN_PATH`.
+
+The 성탄 이야기 scripture cards in the world (`GET /api/nativity/scene?id=…`) use the references in `NATIVITY_CARDS` (`shared/nativity.ts`), validated the same way.

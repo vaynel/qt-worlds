@@ -1,4 +1,5 @@
 import webpush from 'web-push';
+import { NATIVITY_NOTICES, nativityNoticeDue } from '../../shared/nativity.js';
 import { seoulDate } from '../../shared/protocol.js';
 import type { DailyWord } from './dailyWord.js';
 import type { DB } from './db.js';
@@ -15,6 +16,9 @@ import { HttpError } from './http.js';
  *    once per STORY_WINDOW_MS: "N명이 공감했어요"), never who;
  *  - ✉️ a new letter on my book / 💌 an answer in a letter thread (fixed text:
  *    never the letter's words, the book's title or anyone's name);
+ *  - 🌟 성탄 이야기 (default on): from the 1st Sunday of Advent to Jan 6, once per
+ *    new nativity scene (08:00 KST, the birth at 19:00), claimed per account in
+ *    the DB; everyone online also gets a toast (claimed once per scene);
  *  - 📔 밤 일기 알림 (default off): at the chosen time, once a day, only if I
  *    left 발자취 today and haven't published today's diary.
  * Payloads only ever hold our own fixed text and the (public) daily word.
@@ -69,7 +73,7 @@ export function lanternNotice(c: Record<LanternReaction, number>): { payload: Pu
 }
 
 export interface PushPayload {
-  kind: 'daily' | 'prayer' | 'amen' | 'record' | 'lantern' | 'prop' | 'story' | 'letter' | 'reply' | 'diary';
+  kind: 'daily' | 'prayer' | 'amen' | 'record' | 'lantern' | 'prop' | 'story' | 'letter' | 'reply' | 'diary' | 'nativity';
   title: string;
   body: string;
   url: string;
@@ -95,6 +99,7 @@ interface PrefsRow {
   replies: number;
   diary: number;
   diary_time: number;
+  nativity: number;
 }
 
 export interface Delivery {
@@ -146,6 +151,8 @@ export class PushService {
   presence: (userId: number) => { online: boolean; visible: boolean } = () => ({ online: false, visible: false });
   /** Wired to the Room: a fixed-text toast on that account's own connections. */
   inApp: (userId: number, text: string) => void = () => {};
+  /** Wired to the Room: a fixed-text 🌟 성탄 이야기 toast on every open connection. */
+  inAppAll: (scene: string, text: string) => void = () => {};
 
   constructor(
     private readonly db: DB,
@@ -259,7 +266,7 @@ export class PushService {
   // ---------------------------------------------------------------- preferences
 
   prefs(userId: number) {
-    const p = this.db.prepare('SELECT daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time FROM push_prefs WHERE user_id = ?').get(userId) as
+    const p = this.db.prepare('SELECT daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time, nativity FROM push_prefs WHERE user_id = ?').get(userId) as
       | PrefsRow
       | undefined;
     return {
@@ -280,6 +287,8 @@ export class PushService {
       /** 📔 밤 일기 알림 (default off) and its time. */
       diary: p ? p.diary === 1 : false,
       diaryTime: minutesToTime(p ? p.diary_time : DEFAULT_DIARY_MIN),
+      /** 🌟 성탄 이야기 알림 (default on): a new scene of the nativity story. */
+      nativity: p ? p.nativity === 1 : true,
       subscriptions: this.count(userId),
     };
   }
@@ -300,6 +309,7 @@ export class PushService {
     const letters = bool(body.letters, cur.letters, '편지 알림');
     const replies = bool(body.replies, cur.replies, '답장 알림');
     const diary = bool(body.diary, cur.diary, '밤 일기 알림');
+    const nativity = bool(body.nativity, cur.nativity, '성탄 이야기 알림');
     const time = (raw: unknown) => {
       const m = typeof raw === 'string' ? /^([01]\d|2[0-3]):(00|30)$/.exec(raw) : null;
       if (!m) throw new HttpError(400, 'bad_time', '알림 시간은 30분 단위로 골라 주세요.');
@@ -309,14 +319,14 @@ export class PushService {
     const diaryMinutes = time(body.diaryTime === undefined ? cur.diaryTime : body.diaryTime);
     this.db
       .prepare(
-        `INSERT INTO push_prefs (user_id, daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO push_prefs (user_id, daily, daily_time, prayer, amen, record, props, library, letters, replies, diary, diary_time, nativity, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET daily = excluded.daily, daily_time = excluded.daily_time, prayer = excluded.prayer, amen = excluded.amen,
            record = excluded.record, props = excluded.props,
            library = excluded.library, letters = excluded.letters, replies = excluded.replies, diary = excluded.diary, diary_time = excluded.diary_time,
-           updated_at = excluded.updated_at`,
+           nativity = excluded.nativity, updated_at = excluded.updated_at`,
       )
-      .run(userId, daily ? 1 : 0, minutes, prayer ? 1 : 0, amen ? 1 : 0, record ? 1 : 0, props ? 1 : 0, library ? 1 : 0, letters ? 1 : 0, replies ? 1 : 0, diary ? 1 : 0, diaryMinutes, this.now());
+      .run(userId, daily ? 1 : 0, minutes, prayer ? 1 : 0, amen ? 1 : 0, record ? 1 : 0, props ? 1 : 0, library ? 1 : 0, letters ? 1 : 0, replies ? 1 : 0, diary ? 1 : 0, diaryMinutes, nativity ? 1 : 0, this.now());
     return this.prefs(userId);
   }
 
@@ -363,9 +373,10 @@ export class PushService {
    * within the grace window, not yet sent today), then batched 등불 반응 (these
    * also run without Web Push: the in-app toast still needs its batch), 공감 and diaries.
    */
-  async tick(now = this.now()): Promise<{ daily: number; prayer: number; stories: number; diary: number }> {
+  async tick(now = this.now()): Promise<{ daily: number; prayer: number; stories: number; diary: number; nativity: number }> {
     const prayer = await this.flushLanterns(now);
-    if (!this.enabled) return { daily: 0, prayer, stories: 0, diary: 0 };
+    const nativity = await this.nativityNotices(now);
+    if (!this.enabled) return { daily: 0, prayer, stories: 0, diary: 0, nativity };
     const { date, minutes } = seoulClock(now);
     const due = this.db
       .prepare(
@@ -388,7 +399,46 @@ export class PushService {
     }
     const stories = await this.flushStories(now);
     const diary = await this.diaryReminders(now);
-    return { daily, prayer, stories, diary };
+    return { daily, prayer, stories, diary, nativity };
+  }
+
+  // ---------------------------------------------------------------- 🌟 성탄 이야기
+
+  /**
+   * A new scene of the nativity story is due (shared/nativity.ts: 08:00 KST on
+   * its first day, the birth at 19:00 on Dec 24, until 22:00/23:00): one toast
+   * to everyone online (claimed once per scene in nativity_notices), then one
+   * push per opted-in account (claimed in nativity_push before sending, so at
+   * most once per scene even across restarts or overlapping ticks). Someone
+   * looking at the app right now got the toast: their push is claimed, not sent.
+   * Returns how many pushes went out.
+   */
+  private async nativityNotices(now: number): Promise<number> {
+    const due = nativityNoticeDue(now);
+    if (!due) return 0;
+    const notice = NATIVITY_NOTICES[due.scene];
+    const fresh = this.db.prepare('INSERT OR IGNORE INTO nativity_notices (scene_key, sent_at) VALUES (?, ?)').run(due.key, now).changes;
+    if (fresh) this.inAppAll(due.scene, notice.title);
+    if (!this.enabled) return 0;
+    const users = this.db
+      .prepare(
+        `SELECT p.user_id FROM push_prefs p
+         WHERE p.nativity = 1
+           AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = p.user_id)
+           AND NOT EXISTS (SELECT 1 FROM nativity_push n WHERE n.user_id = p.user_id AND n.scene_key = ?)`,
+      )
+      .all(due.key) as { user_id: number }[];
+    let sent = 0;
+    const payload: PushPayload = { kind: 'nativity', title: notice.title, body: notice.body, url: '/', tag: 'nativity' };
+    for (const { user_id } of users) {
+      const claimed = this.db.prepare('INSERT OR IGNORE INTO nativity_push (user_id, scene_key, sent_at) VALUES (?, ?, ?)').run(user_id, due.key, now).changes;
+      if (!claimed || this.presence(user_id).visible) continue;
+      await this.sendToUser(user_id, payload, 6 * 3600);
+      sent++;
+    }
+    // Last season's claims are no longer needed.
+    this.db.prepare('DELETE FROM nativity_push WHERE sent_at < ?').run(now - 60 * 86_400_000);
+    return sent;
   }
 
   // ---------------------------------------------------------------- 이야기 도서관 (L-B)

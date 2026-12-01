@@ -16,6 +16,8 @@ import { readBody, type ShotService } from './shots.js';
 import type { CampfireVoiceService } from './campfireVoice.js';
 import type { WeatherService } from './weather.js';
 import type { StatsService } from './stats.js';
+import type { DailyWord } from './dailyWord.js';
+import { nativityCardAt } from '../../shared/nativity.js';
 
 /** What the API tells the realtime room about. */
 export interface RoomEvents {
@@ -132,6 +134,8 @@ export interface ApiDeps {
   weather?: WeatherService;
   /** 운영자 통계 (aggregates only; the /admin dashboard). */
   stats: StatsService;
+  /** 오늘의 말씀 and the 성탄 이야기 scripture cards (null if the Bible file is missing). */
+  dailyWord?: DailyWord | null;
   /** Test-only endpoints (simulated clock). Never in production. */
   testMode: boolean;
 }
@@ -457,6 +461,31 @@ export class Api {
       r('POST', '/api/test/shop/ensure', async ({ res }) => {
         const s = d.shop.status();
         sendJson(res, 200, { added: s.open && s.win !== null ? d.shop.ensureStock(s.date, s.win) : 0, shop: d.shop.status() });
+      });
+    }
+
+    // ---------------- 🌟 성탄 이야기: scripture cards (public text, no login)
+    r(
+      'GET',
+      '/api/nativity/scene',
+      ({ res, query }) => {
+        const raw = query.get('id');
+        const id = raw === null || raw === '' ? nativityCardAt(Date.now()) : raw;
+        if (id === null) return sendJson(res, 200, { id: null });
+        if (!d.dailyWord) throw new HttpError(503, 'unavailable', '말씀을 불러오지 못했어요.');
+        const card = d.dailyWord.nativityCard(id);
+        if (!card) throw new HttpError(400, 'bad_scene', '알 수 없는 장면이에요.');
+        sendJson(res, 200, card);
+      },
+      open,
+    );
+    if (d.testMode) {
+      // Test servers only: the daily word of any KST date (the nativity plan vs the curated pool).
+      r('GET', '/api/test/word', ({ res, query }) => {
+        const date = query.get('date') ?? '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'bad_date', 'date=YYYY-MM-DD');
+        if (!d.dailyWord) throw new HttpError(503, 'unavailable', 'no bible');
+        sendJson(res, 200, { word: d.dailyWord.forDate(date), nativityRef: d.dailyWord.nativityRefFor(date) });
       });
     }
 
