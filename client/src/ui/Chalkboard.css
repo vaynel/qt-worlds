@@ -1,0 +1,24 @@
+/* Plaza chalkboard. The drawing surface keeps the same coordinates on touch and desktop. */
+.chalkboard-sheet {
+  width: min(720px, 100%);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.chalkboard-sheet .book-top { padding: 0; }
+.chalkboard-sheet canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 5px solid #9f7956;
+  box-sizing: content-box;
+  max-width: calc(100% - 10px);
+  border-radius: 3px;
+  background-color: #233f39;
+  touch-action: none;
+  cursor: crosshair;
+}
+.chalkboard-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chalkboard-tools button[aria-pressed="true"] { background: #31584a; color: white; }
+.chalkboard-sheet .chalkboard-note { margin: 0; font-size: .86rem; color: var(--ink-soft); }

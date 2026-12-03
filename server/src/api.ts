@@ -15,6 +15,7 @@ import type { LetterResult, LetterService } from './letters.js';
 import { readBody, type ShotService } from './shots.js';
 import type { CampfireVoiceService } from './campfireVoice.js';
 import type { WeatherService } from './weather.js';
+import type { ChalkboardService } from './chalkboard.js';
 import type { WorshipService } from './worship.js';
 import type { StatsService } from './stats.js';
 import type { DailyWord } from './dailyWord.js';
@@ -131,6 +132,7 @@ export interface ApiDeps {
   footprints: FootprintService;
   shots: ShotService;
   campfireVoice: CampfireVoiceService;
+  chalkboard: ChalkboardService;
   worship: WorshipService;
   /** 서울 날씨 (test override only; clients get it over /ws). */
   weather?: WeatherService;
@@ -207,6 +209,16 @@ export class Api {
       this.routes.push({ method, pattern: new RegExp(`^${path.replace(/:\w+/g, '([^/]+)')}$`), handler, opts });
     const open: RouteOpts = { consentFree: true };
 
+    r('GET', '/api/chalkboard', ({ res, query }) => {
+      sendJson(res, 200, d.chalkboard.read(query.get('day'), query.get('version')));
+    });
+    r('POST', '/api/chalkboard', async ({ req, res, user }) => {
+      const member = this.signedIn(user);
+      const body = await readJson(req);
+      const current = this.signedIn(d.sessions.user(req));
+      if (member.id !== current.id || !current.consented) throw new HttpError(403, 'needs_consent', '로그인과 약관 동의를 확인해 주세요.');
+      sendJson(res, 200, d.chalkboard.write(current.id, body));
+    });
     r('GET', '/api/worship', ({ res, user }) => sendJson(res, 200, d.worship.state(user?.id ?? null)));
     r('POST', '/api/worship/queue', async ({ req, res, user }) => {
       const u = this.signedIn(user);

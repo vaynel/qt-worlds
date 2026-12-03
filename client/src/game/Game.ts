@@ -47,6 +47,9 @@ import { ReportView } from '../ui/ReportView';
 import { AdminView } from '../ui/AdminView';
 import { getMe } from '../net/api';
 import { Social } from './Social';
+import { CHALKBOARD } from '../../../shared/chalkboard';
+import { ChalkboardView } from '../ui/ChalkboardView';
+import { PlazaChalkboard } from '../world/Chalkboard';
 import { WorshipScreen } from './WorshipScreen';
 import { WorshipTheater } from '../world/WorshipTheater';
 import { WORSHIP_SITE } from '../../../shared/protocol';
@@ -141,6 +144,8 @@ export class Game {
   private readonly terrainChecksum: number;
   private readonly audio: AudioEngine;
   private readonly devotion: Devotion;
+  private readonly chalkView: ChalkboardView;
+  private readonly chalkboard: PlazaChalkboard;
   private readonly theater: WorshipTheater;
   private readonly worship: WorshipScreen;
   private worshipDistance = Infinity;
@@ -233,6 +238,12 @@ export class Game {
       shadows,
     });
 
+    this.chalkView = new ChalkboardView(() => !!this.account && !consent.needed,
+      () => this.account ? new ConsentSheet().open() : this.loginPrompt.open('로그인하면 칠판에 함께 그리고 지울 수 있어요.'),
+      () => { if (this.chalkboard) this.chalkboard.texture.needsUpdate = true; });
+    this.chalkboard = new PlazaChalkboard(this.chalkView.canvas, this.world.field.surfaceHeight(CHALKBOARD.x, CHALKBOARD.z));
+    this.world.landmarks.group.add(this.chalkboard.group);
+    this.world.landmarks.colliders.push(...this.chalkboard.colliders);
     this.theater = new WorshipTheater(this.world.field);
     this.world.landmarks.group.add(this.theater.group);
     this.world.landmarks.colliders.push(this.theater.signCollider);
@@ -242,6 +253,8 @@ export class Game {
     let start = SPAWN;
     if (params.get('at') === 'worship') {
       start = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius, yaw: 0 };
+    } else if (params.get('at') === 'chalkboard') {
+      start = { x: CHALKBOARD.x + 2.4, z: CHALKBOARD.z, yaw: Math.PI / 2 };
     } else if (at && at.id !== 'plaza') {
       // Stand on the plaza-facing side, looking at the landmark.
       const dx = -at.x;
@@ -498,6 +511,7 @@ export class Game {
         return;
       }
       if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 8 && performance.now() - s0.t < 450) {
+        if (this.nearChalkboard() && this.tapChalkboard(e.clientX, e.clientY)) return;
         if (this.tapWorship(e.clientX, e.clientY)) return;
         if (!this.devotion.tap(e.clientX, e.clientY, canvas) && !this.tapLantern(e.clientX, e.clientY) && !this.tapNativity(e.clientX, e.clientY)) this.tapPerson(e.clientX, e.clientY);
       }
@@ -639,6 +653,7 @@ export class Game {
   private primaryAction() {
     if (this.inCloset || this.transitioning) return;
     if (this.inLibrary) return this.libraryAction();
+    if (this.nearChalkboard()) return this.chalkView.open();
     if (this.player.seat < 0 && this.nearDoor()) return this.enterCloset();
     if (this.player.seat < 0 && this.nearLibraryDoor()) return this.enterLibrary();
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearLantern !== null) return void this.openLantern(this.nearLantern);
@@ -646,6 +661,20 @@ export class Game {
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearShop) return this.openShop();
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.worshipDistance <= WORSHIP_SITE.requestRadius) return this.openWorship();
     this.social.toggleSeat();
+  }
+
+  private nearChalkboard() {
+    const p = this.player.position;
+    return this.player.seat < 0 && !this.inLibrary && !this.inCloset &&
+      Math.hypot(p.x - CHALKBOARD.x, p.z - CHALKBOARD.z) <= CHALKBOARD.reach;
+  }
+
+  private tapChalkboard(x: number, y: number) {
+    const r = this.viewport;
+    this.raycaster.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), this.camera);
+    if (!this.raycaster.intersectObject(this.chalkboard.group, true).length) return false;
+    this.chalkView.open();
+    return true;
   }
 
   private openWorship() {
@@ -1514,6 +1543,8 @@ export class Game {
     this.social.remotes.setNight(this.world.dayNight.night);
     if (!this.inCloset && !this.ownTagHidden) this.localTag?.update(this.tagView());
     this.lanterns.update(this.elapsed, this.inCloset || this.inLibrary ? null : this.nearLantern);
+    const p = this.player.position;
+    this.chalkView.update(!this.inLibrary && !this.inCloset && Math.hypot(p.x - CHALKBOARD.x, p.z - CHALKBOARD.z) < 35);
     this.updateAudio();
     this.updateHud();
     this.updateTips(dt);
@@ -1647,7 +1678,8 @@ export class Game {
     this.nearShop = this.player.seat < 0 && Math.hypot(p0.x - SHOP_STALL.x, p0.z - SHOP_STALL.z) < SHOP_STALL.reach;
     this.nearNativity = this.player.seat < 0 ? this.world.weather.nativity.near(p0.x, p0.z) : null;
     const shopLabel = this.shop.open ? '소품 가게 보기' : '가게 안내 보기';
-    if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
+    if (this.nearChalkboard()) this.hud.setAction(touch ? '오늘의 칠판 방명록' : '오늘의 칠판 방명록 (E)');
+    else if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
     else if (this.player.seat < 0 && this.nearLibraryDoor()) this.hud.setAction(touch ? '도서관에 들어가기' : '도서관에 들어가기 (E)');
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
     else if (!seatLabel && this.nearNativity) this.hud.setAction(touch ? '성탄 이야기 말씀 보기' : '성탄 이야기 말씀 보기 (E)');
@@ -1879,6 +1911,8 @@ export class Game {
     window.removeEventListener('keydown', this.onKeyDown);
     this.social.dispose();
     this.worship.dispose();
+    this.chalkView.dispose();
+    this.chalkboard.dispose();
     this.theater.dispose();
     this.interior.dispose();
     this.library.dispose();

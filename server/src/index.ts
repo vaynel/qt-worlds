@@ -18,6 +18,7 @@ import { LetterService } from './letters.js';
 import { ShotService } from './shots.js';
 import { CampfireVoiceService } from './campfireVoice.js';
 import { WeatherService } from './weather.js';
+import { ChalkboardService } from './chalkboard.js';
 import { WorshipService, worshipTitle } from './worship.js';
 import { StatsService } from './stats.js';
 import { GroupChatService, GroupService, LanternService, WordBookService } from './services.js';
@@ -84,6 +85,8 @@ const letters = new LetterService(db, library);
 log(`screenshots: ${shotsDir}`);
 const campfireVoice = new CampfireVoiceService(db);
 const stats = new StatsService(db);
+const chalkboard = new ChalkboardService(db);
+chalkboard.sweep();
 const worship = new WorshipService(db, TEST_MODE ? async (videoId) => {
   if (videoId === 'WorshipTest') return '테스트 찬양';
   throw new HttpError(422, 'video_unavailable', '테스트용 영상을 찾을 수 없어요.');
@@ -149,7 +152,7 @@ push.inApp = (userId, text) => room.lanternNotice(userId, text);
 // 🌟 성탄 이야기: a new scene's fixed-text toast on every open page (once per scene).
 push.inAppAll = (scene, text) => room.nativityNotice(scene, text);
 if (!ice.configured) log('TURN not configured (TURN_KEY_ID / TURN_KEY_API_TOKEN): voice uses STUN only, campfire voice is off');
-const api = new Api({ sessions, users, oidc, mock, wordbook, groups, lanterns, room, ice, chat, push, accounts, looks, shop, library, letters, footprints, shots, campfireVoice, worship, weather, stats, dailyWord, testMode: TEST_MODE });
+const api = new Api({ sessions, users, oidc, mock, wordbook, groups, lanterns, room, ice, chat, push, accounts, looks, shop, library, letters, footprints, shots, campfireVoice, chalkboard, worship, weather, stats, dailyWord, testMode: TEST_MODE });
 
 // WORLDS_CLIENT_DIST: tests serve a second build to simulate a deploy.
 const clientDist = process.env.WORLDS_CLIENT_DIST ? resolve(process.env.WORLDS_CLIENT_DIST) : resolve(serverRoot(), '../client/dist');
@@ -229,6 +232,7 @@ const heartbeat = setInterval(() => {
 // sign-ups that never finished (no nickname, no consent) after a day.
 const sweep = () => {
   sessions.sweep();
+  chalkboard.sweep();
   worship.sweep();
   chat.purge();
   const gone = accounts.sweep();

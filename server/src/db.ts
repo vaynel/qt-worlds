@@ -613,6 +613,12 @@ export const MIGRATIONS: string[] = [
     starts_at INTEGER NOT NULL
   );
   `,
+  // v20: today's shared chalk pixels and anonymous retry receipts.
+  `
+  CREATE TABLE chalkboards (day TEXT PRIMARY KEY, revision INTEGER NOT NULL, pixels BLOB NOT NULL);
+  CREATE TABLE chalk_receipts (day TEXT NOT NULL, token BLOB PRIMARY KEY);
+  CREATE INDEX chalk_receipts_day ON chalk_receipts(day);
+  `,
 ];
 
 export function openDb(path = defaultDbPath()): DB {

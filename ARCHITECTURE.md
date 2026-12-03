@@ -152,6 +152,10 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   hide the item until an admin reviews it (`review = 'kept' | 'restored'`).
 - **Consent gating:** signed-in users must agree to the current `TERMS_VERSION` (이용약관, 개인정보처리방침,
   만 14세 이상) before anything is written. `/api/me` reports `needsConsent`.
+- **Today's chalkboard:** `?at=chalkboard` starts at the plaza slate. The 3D board and the drawing sheet
+  use the same canvas. Guests can view it, and members with current consent can draw or erase anyone's marks.
+  GET and POST `/api/chalkboard` share a daily bitmap. Each accepted brush path updates only the affected pixels
+  in a SQLite transaction. Duplicate requests use a receipt. The server starts a fresh board at midnight KST.
 - **Campfire worship screening (owner decision, 2026-12-03):** The outdoor screen has a shared playback clock
   and song requests. `?at=worship` starts a visitor at the screen. Guests can enable YouTube locally.
   `WORSHIP_SITE` defines the listening range. The player uses the camera and screen mesh transforms to follow
@@ -238,6 +242,7 @@ Which suite covers what:
 | m51 | anonymous lanterns |
 | m6 | Web Push, PWA, offline |
 | rx | 🏮 내 등불 반응: 아멘/기록/기도 pushes, merged bursts, 15-min hold, per-kind prefs, anonymity, online toast vs push, live counts |
+| chalkboard | desktop and touch drawing on one daily board, cross-member partial erasure, simultaneous strokes and consent |
 | worship | two-browser proximity, guest playback, shared timing, song submission, and leaving the venue |
 | m7 | legal pages, consent, backup, external-player CSP and entry-area privacy |
 | m8 | 꾸미기, outfit reports, admin |
