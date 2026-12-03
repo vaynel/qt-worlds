@@ -4,6 +4,7 @@ export interface WorshipVideo {
   mute(): void;
   unMute(): void;
   playVideo(): void;
+  pauseVideo(): void;
   loadVideoById(options: { videoId: string; startSeconds: number }): void;
   getCurrentTime(): number;
   getDuration(): number;

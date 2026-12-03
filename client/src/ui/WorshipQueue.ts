@@ -11,6 +11,8 @@ export interface WorshipHooks {
   toast: (message: string) => void;
 }
 
+export type ListeningMode = 'on' | 'off' | 'consent' | 'blocked' | 'failed';
+
 export class WorshipQueue {
   private readonly modal = new Modal('worship-overlay', '찬양 신청판');
   private readonly current = el('p', 'worship-current');
@@ -19,6 +21,10 @@ export class WorshipQueue {
   private readonly notice = el('p', 'groups-status');
   private readonly form = el('form', 'worship-form');
   private readonly send = el('button', 'primary', '신청하기');
+  private readonly playback = button('내 기기에서 상영 끄기', 'ghost worship-board-listen', () =>
+    this.setPlayback(this.listening !== 'on'));
+  private readonly disclosure = el('div', 'worship-disclosure');
+  private listening: ListeningMode = 'on';
   private readonly skip = button('이 곡 건너뛰기', 'ghost', () => this.skipCurrent());
   private request: { url: string; requestId: string; durationSec: number } | null = null;
   private readonly preview = el('div', 'worship-preview');
@@ -33,8 +39,17 @@ export class WorshipQueue {
   private busy = false;
   private listKey = '';
 
-  constructor(private readonly hooks: WorshipHooks, private readonly received: (state: WorshipState) => void) {
+  constructor(
+    private readonly hooks: WorshipHooks,
+    private readonly received: (state: WorshipState) => void,
+    private readonly setPlayback: (enabled: boolean) => void,
+  ) {
     this.modal.root.dataset.worshipQueue = '';
+    const privacy = el('a', '', '개인정보 처리방침');
+    privacy.href = '/privacy';
+    privacy.target = '_blank';
+    privacy.rel = 'noopener';
+    this.disclosure.append('듣기를 선택하면 YouTube에 연결해요. ', privacy);
     this.modal.sheet.className = 'sheet worship-sheet';
     const head = el('header', 'book-top');
     head.append(el('h2', 'book-title', '찬양 신청판'), button('닫기', 'ghost', () => this.close()));
@@ -73,7 +88,7 @@ export class WorshipQueue {
     });
     this.notice.setAttribute('role', 'status');
     const body = el('div', 'worship-queue-body');
-    body.append(el('h3', '', '지금 상영 중'), this.current, this.skip, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
+    body.append(el('h3', '', '지금 상영 중'), this.current, this.disclosure, this.playback, this.skip, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
     this.modal.sheet.append(head, body);
   }
 
@@ -88,6 +103,15 @@ export class WorshipQueue {
       document.removeEventListener('visibilitychange', this.visibility);
       this.clearPreview();
     });
+  }
+
+  setListening(mode: ListeningMode) {
+    this.listening = mode;
+    this.disclosure.hidden = mode !== 'consent';
+    this.playback.textContent = {
+      consent: '동의하고 찬양 듣기', on: '내 기기에서 상영 끄기', off: '내 기기에서 상영 켜기',
+      blocked: '찬양 재생하기', failed: '영상 다시 시도',
+    }[mode];
   }
 
   close() { this.modal.close(); }

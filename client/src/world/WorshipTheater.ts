@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORSHIP_SITE } from '../../../shared/protocol';
 import type { Heightfield } from './Heightfield';
 import { UI_FONT } from './labels';
+import { TheaterProjector } from './theaterProjection';
 
 const WIDTH = 9.6;
 const HEIGHT = WIDTH * 9 / 16;
@@ -59,10 +60,10 @@ function signTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#f6e6bd';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#48382b';
-  ctx.font = `700 57px ${UI_FONT}`;
+  ctx.font = `700 49px ${UI_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('찬양 신청판', 192, 60);
+  ctx.fillText('찬양 듣기 · 신청', 192, 60);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -72,10 +73,9 @@ function signTexture(): THREE.CanvasTexture {
 export class WorshipTheater {
   readonly group = new THREE.Group();
   readonly signCollider = { x: WORSHIP_SITE.x + SIGN_X, z: WORSHIP_SITE.z + SIGN_Z, r: 0.42 };
-  private readonly front: THREE.Mesh;
+  private readonly front: THREE.Mesh<THREE.PlaneGeometry>;
   private readonly sign: THREE.Mesh;
-  private readonly corners: THREE.Vector3[];
-  private readonly projected = new THREE.Vector3();
+  private readonly projector: TheaterProjector;
 
   constructor(field: Heightfield) {
     const { x, z } = WORSHIP_SITE;
@@ -96,7 +96,7 @@ export class WorshipTheater {
     this.front = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), new THREE.MeshBasicMaterial({ map: poster(), toneMapped: false }));
     this.front.position.set(x, centre, z);
     this.group.add(this.front);
-    this.corners = [-1, 1].flatMap(side => [1, -1].map(vertical => new THREE.Vector3(x + side * WIDTH / 2, centre + vertical * HEIGHT / 2, z)));
+    this.projector = new TheaterProjector(this.front);
 
     const sx = this.signCollider.x;
     const sz = this.signCollider.z;
@@ -112,22 +112,17 @@ export class WorshipTheater {
     return ray.intersectObject(this.front, false).length > 0 || ray.intersectObject(this.sign, false).length > 0;
   }
 
-  /** Inscribed viewport rectangle: an oblique view keeps the video inside the physical frame. */
-  projection(camera: THREE.Camera, viewport: DOMRect) {
-    if (camera.position.z <= WORSHIP_SITE.z) return null;
-    let left = -Infinity, right = Infinity, top = -Infinity, bottom = Infinity;
-    for (const [i, corner] of this.corners.entries()) {
-      const p = this.projected.copy(corner).project(camera);
-      if (p.z < -1 || p.z > 1) return null;
-      const x = viewport.left + (p.x + 1) * viewport.width / 2;
-      const y = viewport.top + (1 - p.y) * viewport.height / 2;
-      if (i < 2) left = Math.max(left, x);
-      else right = Math.min(right, x);
-      if (i % 2 === 0) top = Math.max(top, y);
-      else bottom = Math.min(bottom, y);
-    }
-    if (left >= right || top >= bottom || right <= viewport.left || left >= viewport.right || bottom <= viewport.top || top >= viewport.bottom) return null;
-    return { left, top, width: right - left, height: bottom - top };
+  projection(camera: THREE.Camera, viewport: DOMRectReadOnly) {
+    return this.projector.project(camera, viewport);
+  }
+
+  /** Actual mesh vertices for the browser test to compare against the iframe's quad. */
+  surfaceCorners() {
+    const vertices = this.front.geometry.getAttribute('position');
+    return [0, 1, 3, 2].map(i => {
+      const p = this.front.localToWorld(new THREE.Vector3().fromBufferAttribute(vertices, i));
+      return { x: p.x, y: p.y, z: p.z };
+    });
   }
 
   dispose() {

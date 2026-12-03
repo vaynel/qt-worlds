@@ -5,10 +5,61 @@ import { WORSHIP_SITE } from '../../server/dist/shared/protocol.js';
 const port = Number(process.env.TEST_SERVER_PORT ?? 5194);
 const base = `http://127.0.0.1:${port}/`;
 const query = '?test=1&noguide=1&shadows=0&time=16:00';
-const db = freshDb('worship');
+const db = freshDb('worship-' + port);
 const front = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius };
 const far = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.radius + 5 };
 const active = (page) => page.evaluate(() => window.testPlayers.findLast(p => !p.destroyed));
+
+// The camera follows the avatar. Aim the camera after each move so attenuating the sound
+// and turning the screen out of view are exercised as two separate interactions.
+async function faceScreen(page, position, yaw = 0, pitch = 0.16) {
+  await page.evaluate(({ position, yaw, pitch }) => {
+    const world = window.__WORLDS_TEST__;
+    world.teleport(position.x, position.z);
+    world.view(yaw, pitch);
+  }, { position, yaw, pitch });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
+async function boxQuad(cdp, root, selector, box) {
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root, selector });
+  if (!nodeId) throw new Error('Missing ' + selector);
+  const { model } = await cdp.send('DOM.getBoxModel', { nodeId });
+  return model[box];
+}
+
+// Bounding rectangles cannot distinguish a tilted surface from an upright widget.
+// Compare Chromium's four transformed CSS corners with independently projected mesh vertices.
+async function checkSurface(page, device, oblique) {
+  const label = device + (oblique ? ' at an angle' : ' from the front');
+  await until(page, () => document.querySelector('.worship-projector iframe') && window.testPlayers.some(p => !p.destroyed && p.state === 1));
+  const expected = await page.evaluate(() => {
+    const world = window.__WORLDS_TEST__;
+    return world.worshipSurface().flatMap(({ x, y, z }) => {
+      const point = world.libraryScreen(x, y, z);
+      return [point.x, point.y];
+    });
+  });
+  const cdp = await page.context().newCDPSession(page);
+  let projected, border;
+  try {
+    const { root } = await cdp.send('DOM.getDocument');
+    projected = await boxQuad(cdp, root.nodeId, '.worship-projector iframe', 'content');
+    border = await boxQuad(cdp, root.nodeId, '.worship-projector', 'border');
+  } finally { await cdp.detach(); }
+  const delta = (quad, target) => Math.max(...[0, 2, 4, 6].map(i => Math.hypot(quad[i] - target[i], quad[i + 1] - target[i + 1])));
+  const error = delta(projected, expected);
+  check(label + ': all four video corners lie on the physical projection cloth', error < 2, error.toFixed(2) + ' CSS px');
+  if (oblique) {
+    const left = Math.hypot(expected[6] - expected[0], expected[7] - expected[1]);
+    const right = Math.hypot(expected[4] - expected[2], expected[5] - expected[3]);
+    check(label + ': camera produces visible perspective foreshortening', Math.abs(left - right) > 8);
+  }
+  const nativeRatio = await page.locator('.worship-projector iframe').evaluate(frame => frame.clientWidth / frame.clientHeight);
+  check(label + ': wide player fills the cloth without a separate control strip',
+    Math.abs(nativeRatio - 16 / 9) < 0.02 && delta(border, projected) < 2 &&
+    !await page.locator('.worship-projector .worship-controls:visible, .worship-projector button:visible, .worship-projector a:visible').count());
+}
 
 async function stubYouTube(context) {
   // Preserve the real iframe element and its origin/CSP while isolating tests from ads, buffering and network outages.
@@ -26,15 +77,20 @@ async function stubYouTube(context) {
       }
       getPlayerState() { return this.info.state; }
       getDuration() { return 120; }
-      getCurrentTime() { return this.info.offset + (this.info.state === 1 ? (performance.now() - this.playedAt) / 1000 : 0); }
+      getCurrentTime() { return this.info.offset + (this.info.state === 1 ? (performance.now() - this.info.playedAt) / 1000 : 0); }
       getIframe() { return this.frame; }
       playVideo() {
         if (this.info.state === 1) return;
-        this.playedAt = performance.now();
+        this.info.playedAt = performance.now();
         this.info.state = 1;
         this.events.onStateChange?.({ target: this, data: 1 });
       }
-      seekTo(seconds) { this.info.offset = seconds; this.playedAt = performance.now(); }
+      pauseVideo() {
+        this.info.offset = this.getCurrentTime();
+        this.info.state = 2;
+        this.events.onStateChange?.({ target: this, data: 2 });
+      }
+      seekTo(seconds) { this.info.offset = seconds; this.info.playedAt = performance.now(); }
       loadVideoById(options) {
         this.info.id = options.videoId;
         this.seekTo(options.startSeconds);
@@ -60,7 +116,7 @@ try {
   const m = await member.newPage();
   await Promise.all([join(g, base, '손님', query), loginJoin(m, base, 'worship-a', '찬양신청', query)]);
   check('no player at the plaza', !await active(g) && !await active(m));
-  await Promise.all([teleport(g, front), teleport(m, front)]);
+  await Promise.all([faceScreen(g, front), faceScreen(m, front)]);
   await g.locator('.worship-listen').first().waitFor();
   check('first-time guest is told before the YouTube frame loads', !await active(g) && await g.locator('iframe').count() === 0);
   await g.locator('.worship-listen').first().click();
@@ -68,19 +124,31 @@ try {
   const full = (await active(g)).volume;
   const serverState = await (await g.request.get(base + 'api/worship')).json();
   check('both listeners join the same song', (await active(g)).id === serverState.current.videoId && (await active(m)).id === serverState.current.videoId);
+  for (const [page, device] of [[g, 'phone'], [m, 'desktop']]) {
+    await checkSurface(page, device, false);
+    await faceScreen(page, { x: WORSHIP_SITE.x + 6.5, z: WORSHIP_SITE.z + 4 }, 0.92, 0.18);
+    await checkSurface(page, device, true);
+    await faceScreen(page, front);
+  }
+  await faceScreen(g, front, Math.PI);
+  await until(g, () => document.querySelector('.worship-projector')?.hidden && !document.querySelector('.worship-projector iframe'));
+  check('turning away within earshot never creates a detached player', !await active(g));
+  await faceScreen(g, front);
+  await until(g, () => window.testPlayers.some(p => !p.destroyed && p.state === 1));
   const middle = { x: front.x, z: WORSHIP_SITE.z + (WORSHIP_SITE.radius + WORSHIP_SITE.fullVolumeRadius) / 2 };
-  await teleport(g, middle);
+  await faceScreen(g, middle);
   await until(g, max => window.testPlayers.some(s => !s.destroyed && s.volume > 0 && s.volume < max), full);
   check('walking away reduces the player volume', (await active(g)).volume < full);
+  await checkSurface(g, 'phone at half range', false);
   await teleport(g, far);
   await until(g, () => !window.testPlayers.some(s => !s.destroyed) && !document.querySelector('iframe'));
   check('outside the radius releases the guest player while the other listener continues', (await active(m)).state === 1);
-  await teleport(g, front);
+  await faceScreen(g, front);
   await until(g, () => window.testPlayers.some(s => !s.destroyed && s.state === 1));
   check('returning to the screen rejoins the current song', (await active(g)).id === serverState.current.videoId);
   const readTime = (p) => p.evaluate(() => {
     const info = window.testPlayers.findLast(s => !s.destroyed);
-    return info?.offset;
+    return info ? info.offset + (performance.now() - info.playedAt) / 1000 : null;
   });
   const state = await (await g.request.get(base + 'api/worship')).json();
   check('returning listener seeks to the server playback position', Math.abs((await readTime(g)) - (state.now - state.current.startedAt) / 1000) < 6);
@@ -95,6 +163,14 @@ try {
   await until(m, () => document.querySelector('.worship-current')?.textContent && document.querySelector('[data-worship-queue] [role=status]')?.textContent.includes('신청했어요'), null, 20000);
   await until(g, () => window.testPlayers.some(s => !s.destroyed && s.id === 'WorshipTest'));
   check('a guest hears a member request through the shared queue', (await active(g)).id === 'WorshipTest');
+  await queue.getByRole('button', { name: '내 기기에서 상영 끄기' }).click();
+  await queue.getByRole('button', { name: '닫기', exact: true }).click();
+  await until(m, () => !window.testPlayers.some(p => !p.destroyed));
+  check('the request board can turn off this device while guests keep listening', (await active(g)).state === 1);
+  await openQueue.click();
+  await queue.getByRole('button', { name: '내 기기에서 상영 켜기' }).click();
+  await until(m, () => window.testPlayers.some(p => !p.destroyed && p.state === 1 && p.id === 'WorshipTest'));
+  check('the request board returns the listener to the current song', (await active(m)).id === (await active(g)).id);
   check('visitor cannot submit to the shared queue', (await g.request.post(base + 'api/worship/queue', { data: { url: 'FKl_HuAfr7I', durationSec: 343, requestId: 'guest-request' } })).status() === 401);
 } catch (err) {
   check('worship browser scenario completed', false, String(err.stack || err));

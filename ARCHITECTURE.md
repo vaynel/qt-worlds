@@ -154,7 +154,8 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   만 14세 이상) before anything is written. `/api/me` reports `needsConsent`.
 - **Campfire worship screening (owner decision, 2026-12-03):** The outdoor screen has a shared playback clock
   and song requests. `?at=worship` starts a visitor at the screen. Guests can enable YouTube locally.
-  `WORSHIP_SITE` defines the listening range. The client releases the player on leaving.
+  `WORSHIP_SITE` defines the listening range. The player uses the camera and screen mesh transforms to follow
+  all four corners of the cloth. Turning away pauses the video, and leaving the area releases the player.
   `/api/worship` returns the current track, its start time and the waiting list. Consenting members can submit
   a video of up to 15 minutes, with one waiting request per account. `server/src/worship.ts` advances the
   SQLite-backed queue and returns to the default song when it empties. The HUD remains **말씀 · 모임 · ⚙**.

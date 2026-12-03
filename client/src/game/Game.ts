@@ -1251,6 +1251,7 @@ export class Game {
       /** 나눔 소품 가게: client state (what the server said) and the sheet. */
       shop: () => ({ ...this.shop.describe(), sheetOpen: this.shopView.isOpen, nearShop: this.nearShop }),
       openShop: () => this.openShop(),
+      worshipSurface: () => this.theater.surfaceCorners(),
       /** Rent through the real client path (same requestId reused on retries). */
       shopRent: (item: import('../../../shared/protocol').PropId, requestId?: string) => this.shop.rent(item, requestId),
       shopRefresh: () => this.shop.refresh(),
@@ -1651,7 +1652,7 @@ export class Game {
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
     else if (!seatLabel && this.nearNativity) this.hud.setAction(touch ? '성탄 이야기 말씀 보기' : '성탄 이야기 말씀 보기 (E)');
     else if (!seatLabel && this.nearShop) this.hud.setAction(touch ? shopLabel : `${shopLabel} (E)`);
-    else if (!seatLabel && this.worshipDistance <= WORSHIP_SITE.requestRadius) this.hud.setAction(touch ? '찬양 신청판' : '찬양 신청판 (E)');
+    else if (!seatLabel && this.worshipDistance <= WORSHIP_SITE.requestRadius) this.hud.setAction(touch ? '찬양 듣기 · 신청' : '찬양 듣기 · 신청 (E)');
     else this.hud.setAction(seatLabel);
     this.propDock.setNearPlaza(Math.hypot(p0.x - PLAZA_CENTRE.x, p0.z - PLAZA_CENTRE.z) < 16);
     this.propDock.update();
