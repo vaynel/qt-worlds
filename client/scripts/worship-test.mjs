@@ -1,6 +1,7 @@
 // Isolated game server and real browser clients. Only the external YouTube transport is simulated.
 import { join, loginJoin, desktop, mobile, check, dropDb, freshDb, launch, startServer, stopAll, summary, teleport, until, waitHttp } from './lib/harness.mjs';
 import { WORSHIP_SITE } from '../../server/dist/shared/protocol.js';
+import { openDb } from '../../server/dist/server/src/db.js';
 
 const port = Number(process.env.TEST_SERVER_PORT ?? 5194);
 const base = `http://127.0.0.1:${port}/`;
@@ -8,7 +9,7 @@ const query = '?test=1&noguide=1&shadows=0&time=16:00';
 const db = freshDb('worship-' + port);
 const front = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius };
 const far = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.radius + 5 };
-const active = (page) => page.evaluate(() => window.testPlayers.findLast(p => !p.destroyed));
+const active = (page) => page.evaluate(() => window.testPlayers.findLast(p => p.projector && !p.destroyed));
 
 // The camera follows the avatar. Aim the camera after each move so attenuating the sound
 // and turning the screen out of view are exercised as two separate interactions.
@@ -61,6 +62,19 @@ async function checkSurface(page, device, oblique) {
     !await page.locator('.worship-projector .worship-controls:visible, .worship-projector button:visible, .worship-projector a:visible').count());
 }
 
+async function checkBoardPlayer(page, device, before) {
+  await until(page, () => {
+    const frame = document.querySelector('.worship-projector iframe');
+    if (!frame || !document.querySelector('[data-worship-queue]')) return false;
+    const rect = frame.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === frame;
+  });
+  const current = await active(page);
+  check(device + ': the board exposes the same playing video at its center',
+    current?.state === 1 && current.instance === before?.instance && current.volume > 0);
+}
+
 async function stubYouTube(context) {
   // Preserve the real iframe element and its origin/CSP while isolating tests from ads, buffering and network outages.
   await context.route('https://www.youtube-nocookie.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<main>YouTube player fixture</main>' }));
@@ -71,7 +85,11 @@ async function stubYouTube(context) {
         this.frame = frame;
         this.events = events;
         const url = new URL(frame.src);
-        this.info = { id: url.pathname.split('/').pop(), offset: Number(url.searchParams.get('start')), volume: 100, state: -1, destroyed: false };
+        this.info = {
+          id: url.pathname.split('/').pop(), offset: Number(url.searchParams.get('start')),
+          volume: 100, state: -1, destroyed: false, instance: window.testPlayers.length,
+          projector: !!frame.closest('.worship-projector'), pauses: 0, loads: 0,
+        };
         window.testPlayers.push(this.info);
         setTimeout(() => events.onReady({ target: this }), 0);
       }
@@ -86,12 +104,14 @@ async function stubYouTube(context) {
         this.events.onStateChange?.({ target: this, data: 1 });
       }
       pauseVideo() {
+        this.info.pauses++;
         this.info.offset = this.getCurrentTime();
         this.info.state = 2;
         this.events.onStateChange?.({ target: this, data: 2 });
       }
       seekTo(seconds) { this.info.offset = seconds; this.info.playedAt = performance.now(); }
       loadVideoById(options) {
+        this.info.loads++;
         this.info.id = options.videoId;
         this.seekTo(options.startSeconds);
         this.playVideo();
@@ -106,7 +126,7 @@ async function stubYouTube(context) {
 
 let browser;
 try {
-  startServer(port, db, { SERVE_CLIENT: '1', WORLDS_AUTH_MOCK: '1' });
+  startServer(port, db, { SERVE_CLIENT: '1', WORLDS_AUTH_MOCK: '1', WORLDS_ADMIN_EMAILS: 'mock-worship-a@example.test' });
   await waitHttp(base + 'health');
   browser = await launch();
   const guest = await browser.newContext(mobile);
@@ -115,6 +135,13 @@ try {
   const g = await guest.newPage();
   const m = await member.newPage();
   await Promise.all([join(g, base, '손님', query), loginJoin(m, base, 'worship-a', '찬양신청', query)]);
+  // A song already in progress, independent of which second of the default loop the suite starts in.
+  const fixture = openDb(db);
+  try {
+    const start = Date.now() - 10_000;
+    fixture.prepare(`INSERT INTO worship_requests(user_id, request_id, video_id, title, duration_sec, created_at, started_at)
+      SELECT id, 'playing-request', 'PlayingTest', '첫 찬양', 900, ?, ? FROM users WHERE nickname = ?`).run(start, start, '찬양신청');
+  } finally { fixture.close(); }
   check('no player at the plaza', !await active(g) && !await active(m));
   await Promise.all([faceScreen(g, front), faceScreen(m, front)]);
   await g.locator('.worship-listen').first().waitFor();
@@ -155,14 +182,39 @@ try {
   // Approach the physical sign, open it with the normal world action, then submit a YouTube link.
   await teleport(m, { x: WORSHIP_SITE.x - 3.7, z: WORSHIP_SITE.z + 3 });
   const openQueue = m.locator('#action-btn').filter({ hasText: /찬양/ });
+  await openQueue.waitFor();
+  const listeners = [m, g];
+  const before = await Promise.all(listeners.map(active));
   await openQueue.click();
+  await checkBoardPlayer(m, 'desktop', before[0]);
   const queue = m.locator('[data-worship-queue]');
   await queue.locator('.worship-url').fill('https://youtu.be/WorshipTest');
   await queue.getByRole('button', { name: '영상 확인', exact: true }).click();
+  await queue.getByRole('button', { name: '신청하기', exact: true }).waitFor();
+  check('the preview is muted while the original projector keeps playing',
+    await m.evaluate(() => window.testPlayers.some(p => !p.projector && p.id === 'WorshipTest' && p.muted)) &&
+    (await active(m))?.state === 1);
   await queue.getByRole('button', { name: '신청하기', exact: true }).click();
   await until(m, () => document.querySelector('.worship-current')?.textContent && document.querySelector('[data-worship-queue] [role=status]')?.textContent.includes('신청했어요'), null, 20000);
-  await until(g, () => window.testPlayers.some(s => !s.destroyed && s.id === 'WorshipTest'));
-  check('a guest hears a member request through the shared queue', (await active(g)).id === 'WorshipTest');
+  const guestPoll = await g.waitForResponse(async res =>
+    res.url() === base + 'api/worship' && res.ok() && (await res.json()).queue.some(t => t.videoId === 'WorshipTest'));
+  const shared = await guestPoll.json();
+  check('the next request is on the board while the current track keeps its start time',
+    await queue.locator('.worship-tracks').getByText('테스트 찬양').isVisible() &&
+    shared.current.videoId === 'PlayingTest' && shared.current.startedAt === serverState.current.startedAt);
+  await queue.getByRole('button', { name: '닫기', exact: true }).click();
+  const after = await Promise.all(listeners.map(active));
+  for (const [i, listener] of ['requester', 'guest'].entries()) {
+    const a = after[i], b = before[i];
+    check(listener + ' keeps playing through preview, submit and board close',
+      b?.state === 1 && a?.state === 1 && a.id === 'PlayingTest' && a.volume > 0 &&
+      a.instance === b.instance && a.pauses === b.pauses && a.loads === b.loads);
+  }
+  // Drive a real transition after verifying continuity; every listener uses the same queue and server clock.
+  await openQueue.click();
+  await queue.getByRole('button', { name: '이 곡 건너뛰기' }).click();
+  for (const p of listeners) await until(p, () => window.testPlayers.some(s => s.projector && !s.destroyed && s.id === 'WorshipTest' && s.state === 1));
+  check('both listeners hear the queued song when the current track advances', (await active(g)).id === (await active(m)).id);
   await queue.getByRole('button', { name: '내 기기에서 상영 끄기' }).click();
   await queue.getByRole('button', { name: '닫기', exact: true }).click();
   await until(m, () => !window.testPlayers.some(p => !p.destroyed));
@@ -171,6 +223,11 @@ try {
   await queue.getByRole('button', { name: '내 기기에서 상영 켜기' }).click();
   await until(m, () => window.testPlayers.some(p => !p.destroyed && p.state === 1 && p.id === 'WorshipTest'));
   check('the request board returns the listener to the current song', (await active(m)).id === (await active(g)).id);
+  await faceScreen(g, { x: WORSHIP_SITE.x - 3.7, z: WORSHIP_SITE.z + 3 }, -0.8);
+  const guestPlayer = await active(g);
+  await g.locator('#action-btn').filter({ hasText: /찬양/ }).click();
+  await checkBoardPlayer(g, 'phone', guestPlayer);
+  await g.locator('[data-worship-queue]').getByRole('button', { name: '닫기', exact: true }).click();
   check('visitor cannot submit to the shared queue', (await g.request.post(base + 'api/worship/queue', { data: { url: 'FKl_HuAfr7I', durationSec: 343, requestId: 'guest-request' } })).status() === 401);
 } catch (err) {
   check('worship browser scenario completed', false, String(err.stack || err));

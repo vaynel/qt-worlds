@@ -15,6 +15,7 @@ export type ListeningMode = 'on' | 'off' | 'consent' | 'blocked' | 'failed';
 
 export class WorshipQueue {
   private readonly modal = new Modal('worship-overlay', '찬양 신청판');
+  private readonly screenSlot = el('div', 'worship-board-screen');
   private readonly current = el('p', 'worship-current');
   private readonly list = el('ol', 'worship-tracks');
   private readonly input = el('input', 'worship-url');
@@ -89,17 +90,21 @@ export class WorshipQueue {
     this.notice.setAttribute('role', 'status');
     const body = el('div', 'worship-queue-body');
     body.append(el('h3', '', '지금 상영 중'), this.current, this.disclosure, this.playback, this.skip, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
-    this.modal.sheet.append(head, body);
+    this.modal.sheet.append(head, this.screenSlot, body);
   }
 
-  open(state: WorshipState | null) {
+  open(state: WorshipState | null, projector: HTMLElement) {
     this.notice.textContent = '';
     this.input.hidden = !this.hooks.signedIn();
     this.input.disabled = this.input.hidden;
     this.send.textContent = this.hooks.signedIn() ? '영상 확인' : '로그인하고 찬양 신청하기';
     this.render(state);
     document.addEventListener('visibilitychange', this.visibility);
+    projector.id = 'worship-projector';
+    this.modal.root.setAttribute('aria-owns', projector.id);
     this.modal.open(() => {
+      this.modal.root.removeAttribute('aria-owns');
+      projector.removeAttribute('id');
       document.removeEventListener('visibilitychange', this.visibility);
       this.clearPreview();
     });
@@ -107,6 +112,7 @@ export class WorshipQueue {
 
   setListening(mode: ListeningMode) {
     this.listening = mode;
+    this.screenSlot.hidden = mode !== 'on' && mode !== 'blocked';
     this.disclosure.hidden = mode !== 'consent';
     this.playback.textContent = {
       consent: '동의하고 찬양 듣기', on: '내 기기에서 상영 끄기', off: '내 기기에서 상영 켜기',
@@ -115,6 +121,14 @@ export class WorshipQueue {
   }
 
   close() { this.modal.close(); }
+
+  get isOpen() { return this.modal.isOpen; }
+
+  get projection() {
+    const { left, top, width, height } = this.screenSlot.getBoundingClientRect();
+    if (!width || !height) return null;
+    return { surfaceWidth: width, surfaceHeight: height, transform: `translate(${left}px, ${top}px)`, visibleFraction: 1 };
+  }
 
   error(message: string) {
     if (!this.state) this.current.textContent = message;
@@ -148,6 +162,7 @@ export class WorshipQueue {
       const Player = await loadWorshipPlayer();
       if (version !== this.previewVersion) return;
       const frame = worshipIframe(id, 0);
+      frame.title = '신청할 찬양 영상 확인';
       this.preview.append(frame);
       const readDuration = (player: WorshipVideo) => {
         if (version !== this.previewVersion) return;
@@ -159,6 +174,11 @@ export class WorshipQueue {
           this.notice.textContent = Math.floor(WORSHIP_MAX_SECONDS / 60) + '분 이내의 찬양을 골라 주세요.';
           return;
         }
+        // Only its length is needed. Release this muted preview as soon as it is known.
+        this.previewVersion++;
+        player.destroy();
+        this.previewPlayer = null;
+        this.preview.replaceChildren();
         this.durationSec = duration;
         this.send.disabled = false;
         this.send.textContent = '신청하기';
@@ -169,6 +189,7 @@ export class WorshipQueue {
         onReady: ({target}) => {
           if (version !== this.previewVersion) return;
           window.clearTimeout(this.readyTimeout);
+          target.mute();
           this.notice.textContent = '재생을 눌러 영상 길이를 확인해 주세요.';
           this.checkTimer = window.setInterval(() => readDuration(target), 350);
           readDuration(target);

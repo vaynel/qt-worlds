@@ -56,3 +56,20 @@
 .worship-form button { flex-shrink: 0; }
 .worship-preview:not(:empty) { min-height: 200px; aspect-ratio: 16/9; }
 .worship-queue-body .groups-status { margin: 0; }
+
+/* Keep the live picture visible above the scrollable song request form. */
+.worship-projector.worship-on-board { z-index: 31; }
+.worship-overlay .worship-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.worship-sheet > .book-top { flex: none; }
+.worship-board-screen {
+  align-self: center;
+  flex: none;
+  width: min(100%, 480px, calc(var(--vvh, 100dvh) * .55));
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+}
+.worship-sheet .worship-queue-body { overflow-y: auto; overscroll-behavior: contain; }

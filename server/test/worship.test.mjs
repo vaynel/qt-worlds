@@ -17,6 +17,7 @@ function setup(t, title = async () => '공동 상영') {
 const body = (id, durationSec = 60) => ({ url: 'https://youtu.be/' + id, durationSec, requestId: 'request-' + id });
 const first = body('aaaaaaaaaaa');
 const second = body('bbbbbbbbbbb');
+const endsAt = track => track.startedAt + track.durationSec * 1000;
 
 test('screening only accepts canonical YouTube IDs from known video URLs', () => {
   for (const url of ['aaaaaaaaaaa', first.url, 'https://www.youtube.com/watch?v=aaaaaaaaaaa&t=90', 'https://m.youtube.com/shorts/aaaaaaaaaaa'])
@@ -32,25 +33,37 @@ test('requested tracks share a server timeline, persist on restart, then return 
   assert.equal(initial.current.videoId, 'FKl_HuAfr7I');
   assert.ok(initial.current.startedAt <= clock.now);
   const a = await worship.add(1, first);
-  assert.equal(a.current.startedAt, clock.now);
-  assert.equal(a.current.mine, true);
+  assert.deepEqual(a.current, initial.current);
+  assert.equal(a.queue[0].mine, true);
   clock.now += 5000;
   const b = await worship.add(2, second);
-  assert.equal(b.current.startedAt, a.current.startedAt);
-  assert.equal(b.queue[0].mine, true);
-  assert.equal(await worship.add(2, second).then(s => s.queue.length), 1);
+  assert.deepEqual(b.current, initial.current);
+  assert.equal(b.queue[1].mine, true);
+  assert.equal(await worship.add(2, second).then(s => s.queue.length), 2);
   assert.deepEqual(Object.keys(service().state(null).queue[0]).sort(), ['id', 'videoId', 'title', 'durationSec'].sort());
-  clock.now = a.current.startedAt + 70_000;
-  assert.equal(service().state(null).current.startedAt, a.current.startedAt + 60_000);
-  assert.equal(worship.state(null).current.videoId, 'bbbbbbbbbbb');
+  clock.now = endsAt(initial.current) - 1;
+  const waiting = service().state(null);
+  assert.deepEqual(waiting.current, initial.current);
+  assert.deepEqual(waiting.queue.map(t => t.id), b.queue.map(t => t.id));
+  clock.now++;
+  const playing = service().state(1);
+  assert.equal(playing.current.id, a.queue[0].id);
+  assert.equal(playing.current.startedAt, clock.now);
+  assert.equal(playing.current.mine, true);
+  assert.equal(playing.queue.length, 1);
+  clock.now += 70_000;
+  assert.equal(service().state(null).current.startedAt, endsAt(playing.current));
+  assert.equal(worship.state(null).current.id, b.queue[1].id);
   clock.now += 90_000;
   assert.equal(service().state(null).current.id, 0);
   assert.equal((await worship.add(1, first)).current.id, 0); // a retry after completion
 });
 
 test('queue ownership, stale skips and bounds', async t => {
-  const { worship } = setup(t);
-  const { current } = await worship.add(1, first);
+  const { worship, clock } = setup(t);
+  const initial = await worship.add(1, first);
+  clock.now = endsAt(initial.current);
+  const { current } = worship.state(1);
   await assert.rejects(worship.add(2, first), { code: 'duplicate_video' });
   const b = await worship.add(2, second);
   await assert.rejects(worship.add(2, body('ccccccccccc')), { code: 'already_waiting' });
@@ -62,6 +75,19 @@ test('queue ownership, stale skips and bounds', async t => {
   assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
   assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
   assert.throws(() => worship.cancel(2, worship.state(2).current.id), { code: 'already_playing' });
+});
+
+test('canceling the first waiting request preserves the current default and the next request starts at its end', async t => {
+  const { worship, clock, service } = setup(t);
+  const { current, queue } = await worship.add(1, first);
+  await worship.add(2, second);
+  const after = worship.cancel(1, queue[0].id);
+  assert.deepEqual(after.current, current);
+  assert.deepEqual(after.queue.map(t => t.videoId), ['bbbbbbbbbbb']);
+  clock.now = endsAt(current) + 2000;
+  const next = service().state(2).current;
+  assert.equal(next.videoId, 'bbbbbbbbbbb');
+  assert.equal(next.startedAt, endsAt(current));
 });
 
 test('in-flight retries share one lookup; two simultaneous requests cannot enqueue the same song', async t => {
@@ -76,12 +102,14 @@ test('in-flight retries share one lookup; two simultaneous requests cannot enque
   resolve('동시 신청');
   assert.deepEqual(await initial, await repeated);
   await assert.rejects(other, { code: 'duplicate_video' });
-  assert.deepEqual(worship.state(1).queue, []);
+  assert.deepEqual(worship.state(1).queue.map(t => t.videoId), ['aaaaaaaaaaa']);
 });
 
 test('withdrawal removes requests and purging erases retained rows', async t => {
   const { db, clock, worship } = setup(t);
-  await worship.add(1, first);
+  const initial = await worship.add(1, first);
+  clock.now = endsAt(initial.current);
+  assert.equal(worship.state(1).current.id, initial.queue[0].id);
   await worship.add(2, second);
   db.prepare('DELETE FROM users WHERE id = 1').run();
   assert.equal(worship.state(2).current.videoId, 'bbbbbbbbbbb');
@@ -105,9 +133,9 @@ test('limits the whole queue and never commits a lookup after its session is rev
   for (let id = 1; id <= 13; id++) {
     if (id > 4) db.prepare('INSERT INTO users(id,google_sub,nickname,created_at,terms_agreed_at,terms_version) VALUES (?,?,?,?,?,?)')
       .run(id, 'user' + id, '성도' + id, 0, 0, TERMS_VERSION);
-    await worship.add(id, body(String(id).padStart(11, '0')));
+    if (id <= 12) await worship.add(id, body(String(id).padStart(11, '0')));
   }
   assert.equal(worship.state(null).queue.length, 12);
-  await assert.rejects(worship.add(1, body('ccccccccccc')), { code: 'queue_full' });
+  await assert.rejects(worship.add(13, body('ccccccccccc')), { code: 'queue_full' });
   assert.throws(() => worship.skip(1, {}), { code: 'invalid_track' });
 });

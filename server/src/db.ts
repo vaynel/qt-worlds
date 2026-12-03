@@ -605,6 +605,14 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX worship_live ON worship_requests(id) WHERE finished_at IS NULL;
   CREATE INDEX worship_finished ON worship_requests(finished_at) WHERE finished_at IS NOT NULL;
   `,
+  // If requests arrive during the default song, its scheduled end survives a restart
+  // or the withdrawal of the first requester.
+  `
+  CREATE TABLE worship_queue_start (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    starts_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path = defaultDbPath()): DB {

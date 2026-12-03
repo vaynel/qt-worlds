@@ -52,7 +52,17 @@ export class WorshipService {
     const track = (row: Row): WorshipTrack => ({
       id: row.id, videoId: row.videoId, title: row.title, durationSec: row.durationSec, ...(row.userId === userId ? { mine: true } : {}),
     });
+    const period = DEFAULT_TRACK.durationSec * 1000;
+    const defaultTrack = { ...DEFAULT_TRACK, startedAt: Math.floor(now / period) * period };
     let start = now;
+    if (rows[0]?.startedAt === null) {
+      const scheduled = this.db.prepare('SELECT starts_at FROM worship_queue_start WHERE id = 1').get() as { starts_at: number } | undefined;
+      if (scheduled) {
+        if (now < scheduled.starts_at) return { now, current: defaultTrack, queue: rows.map(track) };
+        start = scheduled.starts_at;
+        this.db.prepare('DELETE FROM worship_queue_start WHERE id = 1').run();
+      }
+    }
     for (const [index, row] of rows.entries()) {
       start = row.startedAt ?? start;
       const end = start + row.durationSec * 1000;
@@ -64,8 +74,7 @@ export class WorshipService {
       if (row.startedAt === null) this.db.prepare('UPDATE worship_requests SET started_at = ? WHERE id = ?').run(start, row.id);
       return { now, current: { ...track(row), startedAt: start }, queue: rows.slice(index + 1).map(track) };
     }
-    const period = DEFAULT_TRACK.durationSec * 1000;
-    return { now, current: { ...DEFAULT_TRACK, startedAt: Math.floor(now / period) * period }, queue: [] };
+    return { now, current: defaultTrack, queue: [] };
   }
 
   state(userId: number | null): WorshipState {
@@ -108,7 +117,12 @@ export class WorshipService {
         authorize();
         if (!this.db.prepare('SELECT 1 FROM users WHERE id = ? AND terms_version = ? AND terms_agreed_at IS NOT NULL AND nickname IS NOT NULL').get(userId, TERMS_VERSION))
           throw new HttpError(403, 'needs_consent', '로그인과 약관 동의를 확인해 주세요.');
-        this.checkQueue(this.snapshot(userId, now), videoId);
+        const state = this.snapshot(userId, now);
+        this.checkQueue(state, videoId);
+        if (state.current.id === 0 && !state.queue.length) {
+          const startsAt = state.current.startedAt + state.current.durationSec * 1000;
+          this.db.prepare('INSERT OR REPLACE INTO worship_queue_start(id, starts_at) VALUES (1, ?)').run(startsAt);
+        }
         this.db.prepare('INSERT INTO worship_requests(user_id,request_id,video_id,title,duration_sec,created_at) VALUES (?,?,?,?,?,?)')
           .run(userId, requestId, videoId, title, seconds, now);
         return this.snapshot(userId, now);

@@ -83,28 +83,31 @@ export class WorshipScreen {
     }
     this.active = true;
     if (!this.fetching && performance.now() >= this.nextPoll) void this.refresh();
-    if (Modal.anyOpen) return;
-    const { screen } = visit;
+    const board = this.queue.isOpen;
+    if (Modal.anyOpen && !board) return;
+    const mode = this.mode();
+    this.draw(mode);
+    if (board && mode !== 'on' && mode !== 'blocked') {
+      this.root.hidden = true;
+      return;
+    }
+    const screen = board ? this.queue.projection : visit.screen;
     if (!screen || screen.visibleFraction <= 0) {
       this.suspend();
       return;
     }
 
-    // This is the plane's own coordinate system. Camera perspective applies
-    // equally to the poster controls and the complete, unmodified YouTube frame.
-    if (this.root.style.width !== screen.surfaceWidth + 'px') {
-      this.root.style.width = screen.surfaceWidth + 'px';
-      this.root.style.height = screen.surfaceHeight + 'px';
-    }
+    // Reparenting an iframe reloads its browsing context. Position this same
+    // element over the board's reserved slot, then return it to the projection cloth.
+    if (this.root.style.width !== screen.surfaceWidth + 'px') this.root.style.width = screen.surfaceWidth + 'px';
+    if (this.root.style.height !== screen.surfaceHeight + 'px') this.root.style.height = screen.surfaceHeight + 'px';
     if (this.transform !== screen.transform) {
       this.root.style.transform = screen.transform;
       this.transform = screen.transform;
     }
-    const mode = this.mode();
     const canStart = screen.visibleFraction >= 0.5;
     const hasVideo = this.player || this.loading;
     this.root.hidden = (mode === 'on' || mode === 'blocked') && !canStart && !hasVideo;
-    this.draw(mode);
     if (mode !== 'on' && mode !== 'blocked') return;
     if (this.pausedForView) {
       if (!canStart) return;
@@ -126,13 +129,14 @@ export class WorshipScreen {
   openQueue() {
     if (!this.active) return;
     this.queue.setListening(this.mode());
-    this.queue.open(this.state);
+    this.queue.open(this.state, this.root);
     if (this.fetchError) this.queue.error(this.fetchError);
     if (!this.fetching) void this.refresh();
   }
 
   private readonly visibility = () => {
-    if (document.hidden || Modal.anyOpen) this.hide();
+    this.root.classList.toggle('worship-on-board', this.queue.isOpen);
+    if (document.hidden || (Modal.anyOpen && !this.queue.isOpen)) this.hide();
     else this.update(this.visit);
   };
 
@@ -219,7 +223,7 @@ export class WorshipScreen {
     if (changed) {
       this.failed = this.blocked = false;
       if (this.ready) {
-        if (this.pausedForView || (this.visit.screen?.visibleFraction ?? 0) < 0.5) this.hide();
+        if (this.pausedForView || (!this.queue.isOpen && (this.visit.screen?.visibleFraction ?? 0) < 0.5)) this.hide();
         else this.player!.loadVideoById({ videoId: state.current.videoId, startSeconds: this.offset() });
       }
     } else if (this.ready && !this.pausedForView && this.player?.getPlayerState() === 1 && Math.abs(this.player.getCurrentTime() - this.offset()) > 4) {
