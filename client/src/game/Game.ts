@@ -1,3 +1,6 @@
+import { SLOPE } from '../../../shared/protocol';
+import { SnowTrail } from '../world/SnowTrail';
+import { WinterSlope } from './WinterSlope';
 import * as THREE from 'three';
 import { graphicsQuality, maxPixelRatio, onGraphicsQuality } from './graphics';
 import type { WeatherState, WordPassage } from '../../../shared/protocol';
@@ -147,6 +150,8 @@ export class Game {
   private readonly chalkView: ChalkboardView;
   private readonly chalkboard: PlazaChalkboard;
   private readonly theater: WorshipTheater;
+  private readonly snowTrail: SnowTrail;
+  private readonly slope: WinterSlope;
   private readonly worship: WorshipScreen;
   private worshipDistance = Infinity;
   private viewport!: DOMRect;
@@ -244,6 +249,8 @@ export class Game {
     this.chalkboard = new PlazaChalkboard(this.chalkView.canvas, this.world.field.surfaceHeight(CHALKBOARD.x, CHALKBOARD.z));
     this.world.landmarks.group.add(this.chalkboard.group);
     this.world.landmarks.colliders.push(...this.chalkboard.colliders);
+    this.snowTrail = new SnowTrail(this.world.field);
+    this.world.landmarks.group.add(this.snowTrail.group);
     this.theater = new WorshipTheater(this.world.field);
     this.world.landmarks.group.add(this.theater.group);
     this.world.landmarks.colliders.push(this.theater.signCollider);
@@ -251,7 +258,9 @@ export class Game {
     // ?at=<landmark id> starts next to a landmark (QA / sharing a place).
     const at = LANDMARKS.find((l) => l.id === params.get('at'));
     let start = SPAWN;
-    if (params.get('at') === 'worship') {
+    if (params.get('at') === 'slope') {
+      start = { x: SLOPE.start.x, z: SLOPE.start.z - 2, yaw: Math.PI };
+    } else if (params.get('at') === 'worship') {
       start = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius, yaw: 0 };
     } else if (params.get('at') === 'chalkboard') {
       start = { x: CHALKBOARD.x + 2.4, z: CHALKBOARD.z, yaw: Math.PI / 2 };
@@ -272,6 +281,7 @@ export class Game {
     this.rig = new CameraRig(this.camera, (x, z) => this.world.groundHeight(x, z), start.yaw);
     this.rig.setPortrait(canvas.clientWidth / Math.max(1, canvas.clientHeight) < 0.8);
     if (params.get('at') === 'worship') this.rig.pitch = 0.16;
+    this.slope = new WinterSlope(this.player, this.rig, session.net);
     this.rig.snap(this.player.position);
 
     this.input = new Input(
@@ -296,6 +306,7 @@ export class Game {
       onLibrary: (shelves) => this.library.setCounts(shelves),
       onLocalName: (name, guest) => this.setLocalName(name, guest),
       onReconnect: () => this.voice?.rejoinAfterReconnect(),
+      slopePose: id => this.slope.poseFor(id),
       tagView: () => this.tagView(),
       onWord: (word: WordPassage) => void this.devotion?.setWord(word),
       onWeather: (w) => this.applyWeather(w),
@@ -653,6 +664,7 @@ export class Game {
   private primaryAction() {
     if (this.inCloset || this.transitioning) return;
     if (this.inLibrary) return this.libraryAction();
+    if (this.player.seat < 0 && this.slope.label) return this.slope.action();
     if (this.nearChalkboard()) return this.chalkView.open();
     if (this.player.seat < 0 && this.nearDoor()) return this.enterCloset();
     if (this.player.seat < 0 && this.nearLibraryDoor()) return this.enterLibrary();
@@ -1280,6 +1292,7 @@ export class Game {
       /** 나눔 소품 가게: client state (what the server said) and the sheet. */
       shop: () => ({ ...this.shop.describe(), sheetOpen: this.shopView.isOpen, nearShop: this.nearShop }),
       openShop: () => this.openShop(),
+      slope: () => this.slope.mine,
       worshipSurface: () => this.theater.surfaceCorners(),
       /** Rent through the real client path (same requestId reused on retries). */
       shopRent: (item: import('../../../shared/protocol').PropId, requestId?: string) => this.shop.rent(item, requestId),
@@ -1517,7 +1530,7 @@ export class Game {
     // 2. Simulation
     const bx = this.player.position.x;
     const bz = this.player.position.z;
-    this.player.update(dt, this.move, this.rig.yaw, this.elapsed);
+    if (!this.slope.update(dt, this.elapsed, this.move.x)) this.player.update(dt, this.move, this.rig.yaw, this.elapsed);
     if (this.inLibrary) this.watchStuck(dt, bx, bz);
     this.social.update(dt, this.elapsed, Math.hypot(this.move.x, this.move.y) > 0.2);
 
@@ -1678,7 +1691,9 @@ export class Game {
     this.nearShop = this.player.seat < 0 && Math.hypot(p0.x - SHOP_STALL.x, p0.z - SHOP_STALL.z) < SHOP_STALL.reach;
     this.nearNativity = this.player.seat < 0 ? this.world.weather.nativity.near(p0.x, p0.z) : null;
     const shopLabel = this.shop.open ? '소품 가게 보기' : '가게 안내 보기';
-    if (this.nearChalkboard()) this.hud.setAction(touch ? '오늘의 칠판 방명록' : '오늘의 칠판 방명록 (E)');
+    const slopeLabel = this.player.seat < 0 ? this.slope.label : null;
+    if (slopeLabel) this.hud.setAction(touch ? slopeLabel : slopeLabel + ' (E)');
+    else if (this.nearChalkboard()) this.hud.setAction(touch ? '오늘의 칠판 방명록' : '오늘의 칠판 방명록 (E)');
     else if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
     else if (this.player.seat < 0 && this.nearLibraryDoor()) this.hud.setAction(touch ? '도서관에 들어가기' : '도서관에 들어가기 (E)');
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
@@ -1691,7 +1706,7 @@ export class Game {
 
     const p = this.player.position;
     const here = this.world.locate(p.x, p.z);
-    this.hud.setPlace(this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius ? '찬양 상영터' : (here?.name ?? this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
+    this.hud.setPlace(slopeLabel ? '겨울 슬로프' : this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius ? '찬양 상영터' : (here?.name ?? this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
 
     const dn = this.world.dayNight;
     this.hud.setClock(dn.formatClock(), dn.phase, dn.night > 0.5);
@@ -1914,6 +1929,8 @@ export class Game {
     this.chalkView.dispose();
     this.chalkboard.dispose();
     this.theater.dispose();
+    this.slope.dispose();
+    this.snowTrail.dispose();
     this.interior.dispose();
     this.library.dispose();
     this.world.chunks.dispose();

@@ -45,6 +45,7 @@ export interface SocialOptions {
   onWeather?: (weather: import('../../../shared/protocol').WeatherState) => void;
   /** Our own display name (welcome / live rename). */
   onLocalName?: (name: string, guest: boolean) => void;
+  slopePose?: import('./WinterSlope').WinterSlope['poseFor'];
   tagView?: () => import('../world/NameTag').TagView;
   /** After a WebSocket reconnect (the server forgot room state). */
   onReconnect?: () => void;
@@ -82,7 +83,7 @@ export class Social {
 
   constructor(options: SocialOptions) {
     this.o = options;
-    this.remotes = new RemotePlayers(options.shadows);
+    this.remotes = new RemotePlayers(options.shadows, options.slopePose);
     options.scene.add(this.remotes.group);
     this.localBubble = new BubbleSlot(options.player.avatar.root);
     this.localEmote = new EmoteSlot(options.player.avatar.root, this.localBubble);

@@ -1,3 +1,5 @@
+import { parseSlopeAction, type SlopeAction, type RideGear, type SlopeRide } from './slope.js';
+export * from './slope.js';
 /**
  * Wire protocol shared by client and server (JSON over WebSocket).
  * This file must stay dependency-free: the server compiles it with tsc
@@ -376,6 +378,7 @@ export type ClientMessage =
       /** Running as an installed app. */
       pwa?: boolean;
     }
+  | ({ t: 'slope' } & SlopeAction)
   | ({ t: 'state' } & StatePayload)
   | { t: 'chat'; text: string }
   /** Sit on a mat (legacy shape: { t: 'sit', mat }), a log or bench seat ({ t: 'sit', kind, seat }). */
@@ -405,6 +408,7 @@ export interface PlayerInfo {
 }
 
 export interface PlayerSnap extends Omit<StatePayload, 'inside'> {
+  rideGear?: RideGear;
   id: string;
   /** Seat index while seated (mat, log, bench or desk, see seatKind), else -1. */
   seat: number;
@@ -493,6 +497,7 @@ export interface WeatherState {
 }
 
 export type ServerMessage =
+  | { t: 'slopeState'; rides: SlopeRide[]; now: number }
   | {
       t: 'welcome';
       id: string;
@@ -667,6 +672,10 @@ export function parseClientMessage(data: string): ClientMessage | null {
         ...(device ? { device } : {}),
         ...(typeof m.pwa === 'boolean' ? { pwa: m.pwa } : {}),
       };
+    }
+    case 'slope': {
+      const action = parseSlopeAction(m);
+      return action && { t: 'slope', ...action };
     }
     case 'state': {
       if (!finite(m.x, WORLD_LIMIT) || !finite(m.y, 1000) || !finite(m.z, WORLD_LIMIT)) return null;
@@ -1160,6 +1169,5 @@ export interface InboxItem {
   messages: number;
   unread: number;
 }
-
 
 export * from './chalkboard.js';

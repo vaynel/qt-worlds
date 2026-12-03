@@ -1,0 +1,8 @@
+/* Equipment at the chalet, with each trail colour carried through to its gear. */
+.slope-sheet { max-width: 26rem; }
+.slope-body { display: grid; gap: .75rem; padding: 0 1.25rem 1.25rem; }
+.slope-body p { margin: 0 0 .25rem; line-height: 1.55; }
+.slope-rack { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; }
+.slope-rack button { min-height: 48px; border: 1px solid var(--line, #d8caba); border-bottom: 3px solid #986247; background: #f7eee2; }
+.slope-rack [data-gear="skis"] { border-bottom-color: #32695d; }
+.slope-rack [data-gear="board"] { border-bottom-color: #b65235; }

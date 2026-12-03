@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { EMOTES, validProps, type Look, type PlayerSnap, type PropWear, type SeatKind } from '../../../shared/protocol';
+import { EMOTES, validProps, type Look, type RideGear, type PlayerSnap, type PropWear, type SeatKind } from '../../../shared/protocol';
+import type { WinterSlope } from '../game/WinterSlope';
 import { Avatar, colorsForId, seatHeight, type AvatarLook } from '../entities/Avatar';
 import { avatarLook, outfitCache, safeAppearance } from '../game/looks';
 import { createBubble, createEmoteBubble, disposeSprite } from '../world/labels';
@@ -15,6 +16,7 @@ export const BUBBLE_SECONDS = 7;
 export const EMOTE_SECONDS = 3;
 
 interface Sample {
+  rideGear?: RideGear;
   t: number;
   x: number;
   y: number;
@@ -152,7 +154,7 @@ export class RemotePlayers {
   private readonly players = new Map<string, Remote>();
   private readonly shadows: boolean;
 
-  constructor(shadows: boolean) {
+  constructor(shadows: boolean, private readonly slopePose?: WinterSlope['poseFor']) {
     this.shadows = shadows;
     this.group.name = 'remote-players';
   }
@@ -315,7 +317,7 @@ export class RemotePlayers {
       // Stepping out of (or into) another space: start fresh there, don't glide across.
       const last = p.samples[p.samples.length - 1];
       if (last && last.inside !== inside) p.samples.length = 0;
-      p.samples.push({ t: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speed: s.speed, seat: s.seat, kind: s.seatKind ?? 'mat', inside });
+      p.samples.push({ rideGear: s.rideGear, t: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speed: s.speed, seat: s.seat, kind: s.seatKind ?? 'mat', inside });
       if (p.samples.length > MAX_SAMPLES) p.samples.shift();
     }
   }
@@ -349,7 +351,12 @@ export class RemotePlayers {
       const a = s[0];
       const b = s[1];
       const latest = s[s.length - 1];
-      if (!b || renderTime <= a.t) {
+      const rider = !latest.inside && this.slopePose?.(p.id);
+      if (rider) {
+        ({ x, y, z, yaw, speed } = rider);
+        seat = -1;
+        kind = 'mat';
+      } else if (!b || renderTime <= a.t) {
         ({ x, y, z, yaw, speed, seat, kind } = renderTime <= a.t || !b ? a : b);
       } else if (Math.hypot(b.x - a.x, b.z - a.z) > SNAP_DISTANCE) {
         ({ x, y, z, yaw, speed, seat, kind } = renderTime >= b.t ? b : a);
@@ -371,7 +378,9 @@ export class RemotePlayers {
       p.inside = latest.inside;
       p.seat = seat;
       p.kind = kind;
-      p.avatar.setSeated(seat >= 0, kind === 'mat' ? 'pray' : 'sit', seatHeight(kind));
+      const gear = rider ? rider.gear : latest.rideGear;
+      p.avatar.setRideGear(gear);
+      if (!gear) p.avatar.setSeated(seat >= 0, kind === 'mat' ? 'pray' : 'sit', seatHeight(kind));
       p.avatar.setDeskReading(seat >= 0 && kind === 'desk');
       p.avatar.animate(dt, speed, elapsed);
       p.bubbleSlot.update(now);

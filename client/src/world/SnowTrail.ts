@@ -1,0 +1,149 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SLOPE, slopeCenter, type SlopeGear } from '../../../shared/protocol';
+import type { Heightfield } from './Heightfield';
+import { UI_FONT } from './labels';
+
+const TIMBER = 0x976447, RUST = 0xb65235, PINE = 0x32695d, CREAM = 0xffeac3;
+
+/** Static timber and painted gear are baked into vertex-coloured geometry. */
+class Parts {
+  private geometries: THREE.BufferGeometry[] = [];
+
+  box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, pitch = 0, roll = 0) {
+    const shape = new THREE.BoxGeometry(w, h, d);
+    shape.rotateX(pitch).rotateZ(roll).translate(x, y, z);
+    const rgb = new THREE.Color(color);
+    const colours = new Float32Array(shape.attributes.position.count * 3);
+    for (let i = 0; i < colours.length; i += 3) rgb.toArray(colours, i);
+    shape.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    this.geometries.push(shape);
+  }
+
+  bake() {
+    const merged = mergeGeometries(this.geometries)!;
+    for (const g of this.geometries) g.dispose();
+    this.geometries = [];
+    return merged;
+  }
+}
+
+const gearGeometries = new Map<SlopeGear, THREE.BufferGeometry>();
+const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+export function slopeEquipment(gear: SlopeGear) {
+  let geometry = gearGeometries.get(gear);
+  if (!geometry) {
+    const p = new Parts();
+    if (gear === 'sled') {
+      for (const x of [-.36, .36]) {
+        p.box(x, .09, -.4, .11, .13, 2.35, PINE);
+        p.box(x, .18, .88, .11, .13, .44, PINE, -.5);
+        for (const z of [-1.06, .35]) p.box(x, .23, z, .1, .23, .15, TIMBER);
+      }
+      for (const x of [-.32, -.11, .11, .32]) p.box(x, .38, -.38, .18, .1, 1.98, TIMBER);
+      for (const z of [-1.16, .38]) p.box(0, .32, z, .88, .09, .12, RUST);
+    } else {
+      const skis = gear === 'skis';
+      for (const x of skis ? [-.23, .23] : [0]) {
+        const w = skis ? .14 : .48;
+        const colour = skis ? PINE : RUST;
+        p.box(x, .075, 0, w, .075, 1.53, colour);
+        for (const side of [-1, 1]) {
+          p.box(x, .12, side * .86, w * .94, .075, .26, colour, -.38 * side);
+          p.box(x, .12, side * .56, w, .018, .12, CREAM);
+        }
+      }
+      if (skis) for (const x of [-.45, .45]) {
+        p.box(x, .49, -.21, .04, .95, .04, TIMBER, .3);
+        p.box(x, .115, -.33, .13, .025, .13, RUST);
+      }
+    }
+    geometry = p.bake();
+    gearGeometries.set(gear, geometry);
+  }
+  const mesh = new THREE.Mesh(geometry, paint);
+  mesh.name = 'slope-gear-' + gear;
+  return mesh;
+}
+
+function sign(text: string, width: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#285e53';
+  ctx.fillRect(0, 0, 512, 144);
+  ctx.strokeStyle = '#f1d6a1';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(7, 7, 498, 130);
+  ctx.font = '700 58px ' + UI_FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff6e3';
+  ctx.fillText(text, 256, 76, 472);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+  return new THREE.Mesh(new THREE.PlaneGeometry(width, width * 144 / 512), material);
+}
+
+export class SnowTrail {
+  readonly group = new THREE.Group();
+  private readonly signs: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly fixtures: THREE.BufferGeometry;
+
+  constructor(field: Heightfield) {
+    this.group.name = '겨울 슬로프';
+    const p = new Parts();
+    const { start, end } = SLOPE;
+    // An open-sided timber shelter and striped pennants mark the crest from the plaza.
+    const roofX = start.x + 5, roofZ = start.z - 1, y = field.surfaceHeight(roofX, roofZ);
+    for (const dx of [-1.35, 1.35]) for (const dz of [-.85, .85])
+      p.box(roofX + dx, y + 1.2, roofZ + dz, .16, 2.4, .16, TIMBER);
+    for (const side of [-1, 1]) {
+      p.box(roofX, y + 2.65, roofZ + side * .62, 3.5, .16, 1.5, PINE, .30 * side);
+      p.box(roofX, y + 2.77, roofZ + side * .62, 3.6, .1, 1.54, 0xeaf1ed, .30 * side);
+    }
+    p.box(roofX, y + .65, roofZ + .63, 2.8, .14, .42, TIMBER);
+    for (const [i, gear] of (['skis','board','sled'] as const).entries()) {
+      const item = slopeEquipment(gear);
+      item.scale.setScalar(.74);
+      item.rotation.x = gear === 'sled' ? 0 : -1.25;
+      item.position.set(roofX - 1.1 + i * .98, y + (gear === 'sled' ? .03 : .72), roofZ);
+      this.group.add(item);
+    }
+    const postSign = (label: string, x: number, z: number, yaw: number, w: number) => {
+      const h = field.surfaceHeight(x, z);
+      p.box(x, h + .8, z, .18, 1.6, .18, TIMBER);
+      const face = sign(label, w);
+      face.position.set(x + .11 * Math.sin(yaw), h + 1.55, z + .11 * Math.cos(yaw));
+      face.rotation.y = yaw;
+      this.signs.push(face);
+      this.group.add(face);
+    };
+    postSign('겨울 슬로프 ↗', 8, 12, Math.atan2(-8, -12), 2.75);
+    postSign('겨울 슬로프', start.x - 4.6, start.z - 1.7, Math.PI, 3.3);
+    postSign('출발대로', end.x + 5.6, end.z + 1.8, Math.PI, 2.65);
+
+    for (let i = 0; i <= 8; i++) {
+      const z = start.z + i * 6;
+      for (const side of [-1,1]) {
+        const x = slopeCenter(z) + side * 6.8;
+        const ground = field.surfaceHeight(x, z);
+        p.box(x, ground + .72, z, .095, 1.44, .095, TIMBER);
+        p.box(x + side * .29, ground + 1.21, z, .54, .35, .055, i % 2 ? PINE : RUST);
+        p.box(x + side * .29, ground + 1.27, z - .002, .56, .06, .06, CREAM);
+      }
+    }
+    this.fixtures = p.bake();
+    this.group.add(new THREE.Mesh(this.fixtures, paint));
+  }
+  dispose() {
+    this.fixtures.dispose();
+    for (const mesh of this.signs) {
+      mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
+    }
+    this.group.removeFromParent();
+  }
+}

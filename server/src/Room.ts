@@ -1,3 +1,5 @@
+import { SlopeRuns } from '../../shared/slopeRuns.js';
+import { SLOPE, ridePose, slopeHeight, type RideGear } from '../../shared/protocol.js';
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
@@ -61,6 +63,7 @@ interface Client {
   seat: number;
   /** What `seat` indexes (meaningful only while seat >= 0). */
   seatKind: SeatKind;
+  rideGear?: RideGear;
   buckets: { state: TokenBucket; chat: TokenBucket; seat: TokenBucket; voice: TokenBucket; signal: TokenBucket; voiceState: TokenBucket; emote: TokenBucket };
   /** Voice room this connection is in (group id, CAMPFIRE_VOICE_ROOM = the campfire), or null. */
   voiceGroup: number | null;
@@ -136,6 +139,8 @@ const round = (v: number) => Math.round(v * 100) / 100;
  */
 export class Room implements RoomEvents, ShopEvents {
   private readonly clients = new Map<string, Client>();
+  private readonly slopes = new SlopeRuns();
+  private slopeSteeringChanged = false;
   private readonly mats: (string | null)[] = Array(MAT_COUNT).fill(null);
   /** Campfire log seats (LOG_SEATS order). */
   private readonly logs: (string | null)[] = Array(LOG_SEAT_COUNT).fill(null);
@@ -154,6 +159,7 @@ export class Room implements RoomEvents, ShopEvents {
   constructor(private readonly options: RoomOptions) {
     this.log = options.log ?? (() => undefined);
     this.timer = setInterval(() => {
+      this.advanceSlopes();
       this.broadcastSnapshot();
       this.checkDayChange();
     }, 1000 / SNAPSHOT_HZ);
@@ -274,6 +280,43 @@ export class Room implements RoomEvents, ShopEvents {
     if (client.strikes > STRIKE_LIMIT) client.ws.close(1008, 'too many bad messages');
   }
 
+  private sendSlopeState(client?: Client) {
+    const msg: ServerMessage = { t: 'slopeState', rides: [...this.slopes.rides.values()], now: Date.now() };
+    if (client) this.send(client, msg);
+    else this.broadcast(msg);
+  }
+
+  private advanceSlopes() {
+    if (!this.slopes.rides.size) return;
+    const now = Date.now();
+    for (const ride of this.slopes.rides.values()) {
+      for (const id of [ride.driver, ride.passenger]) {
+        if (!id) continue;
+        const c = this.clients.get(id);
+        if (!c) continue;
+        const passenger = id === ride.passenger;
+        const { finished, ...pose } = ridePose(ride, now, passenger);
+        c.state = pose;
+        c.lastStateAt = now;
+        c.rideGear = finished ? undefined : passenger ? 'passenger' : ride.gear;
+      }
+    }
+    if (this.slopes.finish(now) || this.slopeSteeringChanged) this.sendSlopeState();
+    this.slopeSteeringChanged = false;
+  }
+
+  private leaveSlope(client: Client) {
+    const ride = this.slopes.forRider(client.id);
+    if (!ride) return;
+    if (ride.driver === client.id && ride.passenger) {
+      const other = this.clients.get(ride.passenger);
+      if (other) other.rideGear = undefined;
+    }
+    this.slopes.leave(client.id);
+    client.rideGear = undefined;
+    this.sendSlopeState();
+  }
+
   private handle(client: Client, raw: string): void {
     const msg = parseClientMessage(raw);
     if (!msg) return this.strike(client, 'bad_message');
@@ -298,8 +341,37 @@ export class Room implements RoomEvents, ShopEvents {
     switch (msg.t) {
       case 'hello':
         return this.strike(client, 'bad_message');
+      case 'slope': {
+        if (msg.op === 'steer') {
+          // Coalesce direction changes until the next simulation tick; release is never dropped.
+          if (this.slopes.rides.has(client.id) && this.slopes.act(client.id, client.name, client.state, msg, Date.now())) this.slopeSteeringChanged = true;
+          return;
+        }
+        if (msg.op !== 'leave' && !client.buckets.seat.take()) return this.strike(client, 'rate_limited', true);
+        if (client.seat >= 0 || spaceOf(client) !== 'world') return;
+        if (msg.op === 'leave') return this.leaveSlope(client);
+        if (msg.op === 'return') {
+          if (this.slopes.forRider(client.id) || Math.hypot(client.state.x - SLOPE.end.x, client.state.z - SLOPE.end.z) > SLOPE.width + 2) return;
+          client.state = { ...SLOPE.start, y: slopeHeight(SLOPE.start.z), yaw: 0, speed: 0 };
+          client.lastStateAt = Date.now();
+          this.send(client, { t: 'correct', ...SLOPE.start, y: client.state.y });
+          return;
+        }
+        if (this.slopes.act(client.id, client.name, client.state, msg, Date.now())) {
+          this.advanceSlopes();
+          this.sendSlopeState();
+        } else {
+          this.error(client, 'seat_taken', '출발대 가까이에서 빈 자리를 골라 주세요.');
+          this.sendSlopeState(client);
+        }
+        return;
+      }
       case 'state': {
         if (!client.buckets.state.take()) return this.strike(client, 'rate_limited');
+        if (client.rideGear) {
+          if (!msg.inside) return;
+          this.leaveSlope(client);
+        }
         if (client.seat >= 0) {
           // Seated players stay put; walking away (a client that skipped
           // 'stand') stands them up and frees the seat.
@@ -356,6 +428,7 @@ export class Room implements RoomEvents, ShopEvents {
         return;
       }
       case 'sit': {
+        if (client.rideGear) return;
         if (!client.buckets.seat.take()) return this.strike(client, 'rate_limited');
         const spot = seatSpot(msg.kind, msg.seat)!;
         const list = this.seats(msg.kind);
@@ -680,6 +753,7 @@ export class Room implements RoomEvents, ShopEvents {
       look: client.lookOwn,
       ...(this.options.weather ? { weather: this.options.weather.current() } : {}),
     });
+    this.sendSlopeState(client);
     this.sendLanterns(client);
     this.sendShop(client);
     for (const c of this.clients.values()) {
@@ -944,6 +1018,7 @@ export class Room implements RoomEvents, ShopEvents {
     if (client.helloTimer) clearTimeout(client.helloTimer);
     if (!this.clients.delete(client.id)) return;
     if (!client.joined) return;
+    this.leaveSlope(client);
     this.voiceLeave(client, 'left');
     client.joined = false;
     this.broadcast({ t: 'leave', id: client.id });
@@ -978,6 +1053,7 @@ export class Room implements RoomEvents, ShopEvents {
           yaw: round(s.yaw),
           speed: round(s.speed),
           seat: c.seat,
+          ...(c.rideGear ? { rideGear: c.rideGear } : {}),
           ...(c.seat >= 0 && c.seatKind !== 'mat' ? { seatKind: c.seatKind } : {}),
         });
       }

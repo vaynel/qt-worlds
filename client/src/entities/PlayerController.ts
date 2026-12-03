@@ -3,7 +3,7 @@ import { MAX_WADE_DEPTH, WATER_LEVEL } from '../world/config';
 import type { CircleCollider } from '../world/ChunkManager';
 import type { MoveIntent } from '../systems/Input';
 import type { AvatarState } from '../game/types';
-import type { SeatKind } from '../../../shared/protocol';
+import type { RideGear, SeatKind } from '../../../shared/protocol';
 import { Avatar, seatHeight } from './Avatar';
 
 /** Standing up from a log or bench: step this far forward, clear of its colliders (a desk chair: step back from the table). */
@@ -95,6 +95,15 @@ export class PlayerController {
     this.avatar.setDeskReading(false);
     this.position.set(x, this.world.groundHeight(x, z), z);
     this.velocity.set(0, 0, 0);
+    this.syncAvatar();
+  }
+
+  rideAt(x: number, z: number, yaw: number, gear: RideGear, dt: number, elapsed: number) {
+    this.position.set(x, this.world.groundHeight(x, z), z);
+    this.velocity.set(0, 0, 0);
+    this.yaw = yaw;
+    this.avatar.setRideGear(gear);
+    this.avatar.animate(dt, 0, elapsed);
     this.syncAvatar();
   }
 

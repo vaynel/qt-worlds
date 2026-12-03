@@ -2,6 +2,8 @@ import { isStandalone } from '../pwa/pwa';
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
+  type SlopeAction,
+  type SlopeRide,
   type ErrorCode,
   type PlayerInfo,
   type PlayerSnap,
@@ -48,6 +50,7 @@ export interface Welcome {
 }
 
 export interface NetHandlers {
+  slopeState(rides: SlopeRide[], now: number): void;
   welcome(w: Welcome): void;
   join(p: PlayerInfo): void;
   leave(id: string): void;
@@ -177,6 +180,9 @@ export class NetClient {
       return;
     }
     switch (msg.t) {
+      case 'slopeState':
+        this.handlers.slopeState?.(msg.rides, msg.now);
+        break;
       case 'join':
         this.handlers.join?.(msg.player);
         break;
@@ -407,6 +413,9 @@ export class NetClient {
         case 'chat':
           this.dispatch(msg);
           break;
+        case 'slopeState':
+          if (Array.isArray(msg.rides) && Number.isFinite(msg.now)) this.dispatch(msg);
+          break;
         case 'mats':
           if (Array.isArray(msg.mats)) this.dispatch(msg);
           break;
@@ -534,6 +543,8 @@ export class NetClient {
   stand(): void {
     this.raw({ t: 'stand' });
   }
+
+  slope(action: SlopeAction) { this.raw({ t: 'slope', ...action }); }
 
   voiceJoin(groupId: number): void {
     this.raw({ t: 'voiceJoin', groupId });

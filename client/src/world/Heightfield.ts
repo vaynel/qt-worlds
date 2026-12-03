@@ -1,3 +1,4 @@
+import { SLOPE, slopeDistance, slopeHeight } from '../../../shared/protocol';
 import * as THREE from 'three';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
 import { CELL_SIZE, LANDMARKS, PALETTE, PLAZA, SCREENING_CLEARING, WATER_LEVEL, type LandmarkDef } from './config';
@@ -41,7 +42,8 @@ export class Heightfield {
     this.tint = createNoise2D(mulberry32(seed ^ 0x3456789));
     this.forest = createNoise2D(mulberry32(seed ^ 0x456789a));
 
-    this.paths = LANDMARKS.filter((l) => l.id !== 'plaza').map((l) => {
+    const destinations = [...LANDMARKS.filter((l) => l.id !== 'plaza'), { ...SLOPE.start, height: slopeHeight(SLOPE.start.z) }];
+    this.paths = destinations.map((l) => {
       const dx = l.x - PLAZA.x;
       const dz = l.z - PLAZA.z;
       return {
@@ -128,6 +130,10 @@ export class Heightfield {
       const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
       if (t > 0) h += (s.height - h) * t;
     }
+    if (x > 1 && x < 48 && z > 12 && z < 108) {
+      const distance = slopeDistance(x, z);
+      h += (slopeHeight(z) - h) * (1 - smoothstep(SLOPE.width, 18, distance));
+    }
     return h;
   }
 
@@ -164,6 +170,9 @@ export class Heightfield {
   /** Flat low-poly face colour for a triangle centred at (x, z). */
   faceColor(x: number, z: number, h: number, slope: number, out: THREE.Color): THREE.Color {
     const tint = this.tint(x * 0.02, z * 0.02);
+    if (x > 10 && x < 39 && z > 24 && z < 97 && slopeDistance(x, z) < SLOPE.width + 1.7 + tint) {
+      return out.setHex(tint > .1 ? 0xe5eef0 : 0xd5e6e9);
+    }
     if (h < WATER_LEVEL - 0.2) return out.setHex(PALETTE.underwater);
     if (h < WATER_LEVEL + 0.35) return out.setHex(PALETTE.sandWet);
     if (h < WATER_LEVEL + 0.9) return out.setHex(PALETTE.sand);

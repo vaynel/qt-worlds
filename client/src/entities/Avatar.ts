@@ -1,3 +1,5 @@
+import { slopeEquipment } from '../world/SnowTrail';
+import { slopeHeight, type RideGear } from '../../../shared/protocol';
 import * as THREE from 'three';
 import {
   BENCH_SEAT_HEIGHT,
@@ -176,6 +178,8 @@ export class Avatar {
   private read = 0;
   /** 이야기 도서관 reading desk: an open library book in both hands. */
   private deskReading = false;
+  private rideGear?: RideGear;
+  private equipment: THREE.Mesh | null = null;
   private deskBook: THREE.Mesh | null = null;
   /** Hand prop set down beside the seat while the guitar is played. */
   private handDown = false;
@@ -661,6 +665,19 @@ export class Avatar {
     this.sitTarget = seated && pose === 'sit' ? 1 : 0;
   }
 
+  setRideGear(gear: RideGear | undefined) {
+    if (this.rideGear === gear) return;
+    this.equipment?.removeFromParent();
+    this.equipment = null;
+    this.rideGear = gear;
+    if (gear && gear !== 'passenger') {
+      this.equipment = slopeEquipment(gear);
+      this.root.add(this.equipment);
+    }
+    this.setSeated(gear === 'sled' || gear === 'passenger', 'sit', .42);
+    this.body.rotation.y = gear === 'board' ? 1.02 : 0;
+  }
+
   /** Seated at a library desk: read an open book (the reading pose of the 성경책 prop). */
   setDeskReading(on: boolean): void {
     if (on === this.deskReading) return;
@@ -760,6 +777,10 @@ export class Avatar {
 
   /** speed in m/s; drives walk cycle, idle breathing and the prayer pose. */
   animate(dt: number, speed: number, elapsed: number): void {
+    if (this.equipment) {
+      const z = this.root.position.z;
+      this.equipment.rotation.x = Math.atan((slopeHeight(z - .5) - slopeHeight(z + .5)) * Math.cos(this.root.rotation.y));
+    }
     const k = 1 - Math.exp(-6 * dt);
     this.seated += (this.seatedTarget - this.seated) * k;
     this.sit += (this.sitTarget - this.sit) * k;
@@ -800,7 +821,7 @@ export class Avatar {
     const hipY = HIP + (SIT_ROBE_BOTTOM - HIP) * q;
     this.legL.position.y = this.legR.position.y = hipY;
     this.body.position.y = bob + breathe - 0.4 * s + (this.sitHeight - SIT_ROBE_BOTTOM) * q;
-    this.body.rotation.x = 0.06 * moving + 0.08 * s + (low ? 0.02 : 0.1) * q;
+    this.body.rotation.x = (this.rideGear === 'skis' ? .18 : this.rideGear === 'board' ? .12 : 0) + 0.06 * moving + 0.08 * s + (low ? 0.02 : 0.1) * q;
     if (this.propKey || this.deskReading || this.read > 0.001) this.animateProps(dt, speed, elapsed, moving);
     if (this.gestureKind) this.applyGesture(dt, free);
   }
@@ -808,6 +829,7 @@ export class Avatar {
   dispose(): void {
     this.setProps([]);
     this.trail.removeFromParent();
+    this.setRideGear(undefined);
     this.setPattern(null);
     for (const g of this.geometries) g.dispose();
     for (const g of this.hairGeos) g.dispose();

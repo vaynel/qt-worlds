@@ -164,6 +164,10 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   a video of up to 15 minutes, with one waiting request per account. `server/src/worship.ts` advances the
   SQLite-backed queue and returns to the default song when it empties. The HUD remains **말씀 · 모임 · ⚙**.
   Legal pages and the admin dashboard use the same-origin script policy.
+- **Winter slope:** `?at=slope` opens at the head of the southeast snow run. The station offers a sled, skis
+  and a snowboard. A second visitor can take the back of a waiting sled. `Room` processes boarding and steering,
+  and publishes a shared departure time. `shared/slope.ts` defines the curved course and computes each rider's
+  position. The client also uses this course to shape the terrain and display the ride.
 - **운영 통계 (`/admin`):** admins only (`WORLDS_ADMIN_EMAILS`, verified email); the page, its files and
   `/api/admin/stats*` are a plain `private, no-store` 404 for everyone else. Responses are aggregates only (never text,
   names, emails, ids or per-user rows; the st suite deep-scans them). New activity counters go through
@@ -243,6 +247,7 @@ Which suite covers what:
 | m6 | Web Push, PWA, offline |
 | rx | 🏮 내 등불 반응: 아멘/기록/기도 pushes, merged bursts, 15-min hold, per-kind prefs, anonymity, online toast vs push, live counts |
 | chalkboard | desktop and touch drawing on one daily board, cross-member partial erasure, simultaneous strokes and consent |
+| slope | two guests boarding and riding one sled, independent ski and snowboard descents, dismounting and disconnects |
 | worship | two-browser proximity, guest playback, shared timing, song submission, and leaving the venue |
 | m7 | legal pages, consent, backup, external-player CSP and entry-area privacy |
 | m8 | 꾸미기, outfit reports, admin |
