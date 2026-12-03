@@ -1,5 +1,4 @@
-// NW test: the layout without the worship player (removed 2026-11-14 at the owner's
-// request; replaces b1). At phone portrait 360/390/412, phone landscape 740/844/915,
+// NW tests the world HUD, campfire and closet layouts at phone portrait 360/390/412, landscape 740/844/915,
 // tablet portrait/landscape and desktop:
 //   - the HUD is exactly [말씀] [모임] [⚙];
 //   - in the world and at the campfire (chat open, then folded to its pill) no two
@@ -10,7 +9,7 @@
 //     ⚙ → 소리 has 전체 · 환경음 · 효과음 · 음성 and no 찬양;
 //   - the 골방: header, 묵상하기, 밖으로 나가기 on screen and clear of the HUD and each
 //     other; a sheet in the 골방 keeps its title visible and the room buttons return;
-//   - no iframe, and nothing is ever requested from YouTube / ytimg.
+//   - YouTube is unloaded at spawn and no iframe remains in the closet.
 // Screenshots: docs/screenshots/nw-*.png.
 // Ports: TEST_CLIENT_PORT (5184) preview, TEST_SERVER_PORT (5185) server.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/nw-test.mjs
@@ -138,7 +137,7 @@ function probe(page) {
       closetMeditate: q('#closet-meditate'),
       closetExit: q('#closet-exit'),
       iframes: document.querySelectorAll('iframe').length,
-      worshipDom: !!document.querySelector('#worship, #btn-worship, [class^="worship"]'),
+      worshipVisible: !!q('.worship-projector') || !!q('[data-worship-queue]') || !!q('#btn-worship'),
       cls: document.body.className,
     };
     if (voice) voice.hidden = was[0];
@@ -186,6 +185,8 @@ try {
     let bad = floatingProblems(r);
     check(`${dev} world: no overlaps, everything on screen`, bad.length === 0, bad.join(' ') || 'ok');
     await shot('world');
+
+    check(`${dev}: no YouTube requests at spawn`, yt.length === 0);
 
     // ---------------------------------------------------------------- campfire: chat open + log seat prompt
     const logs = await p.evaluate(() => window.__WORLDS_TEST__.logSeats());
@@ -262,7 +263,7 @@ try {
 
     // ---------------------------------------------------------------- no YouTube
     r = await probe(p);
-    check(`${dev}: no iframe, no worship DOM, nothing requested from YouTube`, r.iframes === 0 && !r.worshipDom && yt.length === 0, yt.slice(0, 2).join(' '));
+    check(`${dev}: 골방 has no iframe or worship controls`, r.iframes === 0 && !r.worshipVisible);
     await ctx.close();
   }
 } catch (err) {

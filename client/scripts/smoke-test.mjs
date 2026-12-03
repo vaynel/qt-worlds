@@ -3,8 +3,7 @@
 // on one port, CSP headers) with mock login and a throwaway DB, two browsers:
 //   A = phone (390×844, touch), B = desktop (1280×720).
 // Covers: /health, /api/me, CSP, brotli/gzip; login + consent; the world renders;
-// the HUD's three buttons; nothing ever loads from YouTube (worship was removed
-// 2026-11-14); 말씀 → a meditation saves → a lantern is shared;
+// the HUD's three buttons; no external player loads in the entry area; 말씀 → a meditation saves → a lantern is shared;
 // campfire chat both ways; 😊 표현 and the 🎙️ campfire voice button; the 📬 badge via /letters/unread (no inbox download);
 // a library bookcase list; the ⚙ menu pages; render-on-demand under a phone sheet; 서울 날씨 in welcome and on the HUD.
 // Waits are predicates (until/waitFor…), never fixed sleeps.
@@ -92,7 +91,7 @@ try {
   check('/api/me answers (guest: user null)', me.user === null, JSON.stringify(me).slice(0, 80));
   const html = await raw('/', 'gzip, deflate, br');
   const csp = html.headers.get('content-security-policy') ?? '';
-  check('HTML has the CSP header (self only; no YouTube, no third-party frames or images)', /default-src 'self'/.test(csp) && /script-src 'self';/.test(csp) && !/youtube|ytimg|frame-src/i.test(csp), csp);
+  check('game HTML limits external scripts and frames to the worship player', /default-src 'self';/.test(csp) && csp.includes("script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/;") && /frame-src https:\/\/www\.youtube-nocookie\.com[^ ;]*;/.test(csp), csp);
   const indexHtml = readFileSync(resolve(DIST, 'index.html'), 'utf8');
   const js = indexHtml.match(/\/assets\/[^"']+\.js/)?.[0];
   const css = indexHtml.match(/\/assets\/[^"']+\.css/)?.[0];
@@ -175,7 +174,8 @@ try {
   await A.evaluate(() => { localStorage.setItem('worlds.graphics.quality', 'sharp'); window.dispatchEvent(new CustomEvent('worlds:graphics')); });
   check('desktop pixel ratio unchanged (1 here)', (await debug(B)).renderer.pixelRatio === 1, String((await debug(B)).renderer.pixelRatio));
 
-  step('no youtube');
+  step('entry area privacy');
+  check('no request to YouTube before approaching the screen', ytRequests.length === 0, ytRequests.slice(0, 2).join(' '));
   for (const [n, p] of [['phone', A], ['desktop', B]]) {
     const dom = await p.evaluate(() => ({
       worship: !!document.querySelector('#worship, #btn-worship, [id^="worship"]'),
@@ -291,7 +291,6 @@ try {
   }
   check('⚙ menu: 소리 · 알림 · 계정 pages open and go back; 꾸미기 opens', opened.join(',') === 'sound,notify,account,look', opened.join(','));
 
-  check('nothing was ever requested from YouTube (iframe, API script, thumbnails)', ytRequests.length === 0, ytRequests.slice(0, 2).join(' '));
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (err) {
   check(`smoke run completed (at ${currentStep()})`, false, String(err?.stack ?? err).split('\n').slice(0, 3).join(' | '));

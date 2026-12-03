@@ -11,9 +11,9 @@ tiers and the deploy flow. Measured performance baselines are in `docs/perf/2026
   goes on 127.0.0.1:5195 under another name and tag, and you remove it afterwards.
 - **No secrets.** Never read `deploy/.env.live`, `deploy/.env.tunnel`, token or key files, or `~/.config/qt-worlds`.
   The repo is public. Templates are `deploy/.env.live.example` and `server/.env.example`.
-- **No worship music / YouTube.** The 찬양 player was removed on 2026-11-14 at the owner's request ("찬양은 빼자,
-  너무 거슬린다"). Don't re-add it, any YouTube embed, or background worship audio. The CSP allows no third-party
-  script, frame or image.
+- **Worship screening (owner decision, 2026-12-03).** The outdoor screen beside the campfire shares a YouTube
+  song and request queue. Sound fades with distance and stops outside the area. Keep the three-button HUD and
+  the private 골방 free of a worship player.
 - **No monetization** (ads, payments, paid items) and **no AI/LLM APIs** in the product.
 - **Owner-decided designs stay as they are** unless the owner asks. For example:
   - a meditation started outside the 골방 is recorded as "골방에서 묵상";

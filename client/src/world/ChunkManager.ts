@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL_SIZE, CHUNK_CELLS, CHUNK_SIZE, PALETTE, VIEW_RADIUS, WATER_LEVEL } from './config';
+import { CELL_SIZE, CHUNK_CELLS, CHUNK_SIZE, PALETTE, SCREENING_CLEARING, VIEW_RADIUS, WATER_LEVEL } from './config';
 import type { Heightfield } from './Heightfield';
 import { natClearing } from './nativityLayout';
 import { hashCoords, mulberry32 } from './random';
@@ -243,6 +243,7 @@ export class ChunkManager {
         if (roll > density + 0.06) continue;
 
         if (this.field.landmarkAt(x, z, 8)) continue;
+        if (Math.hypot(x - SCREENING_CLEARING.x, z - SCREENING_CLEARING.z) < SCREENING_CLEARING.radius + 3) continue;
         if (natClearing(x, z)) continue;
         this.field.pathInfo(x, z, pathTmp);
         if (pathTmp.weight > 0.02) continue;

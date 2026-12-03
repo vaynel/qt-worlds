@@ -1,0 +1,45 @@
+/* The floating screen shares the world's camera projection. When it faces away or
+   is too small for YouTube controls, its visible player docks below the HUD. */
+.worship-projector {
+  --worship-height: 200px;
+  position: absolute;
+  top: calc(var(--safe-top) + 82px);
+  right: var(--safe-right);
+  width: clamp(200px, 23vw, 355px);
+  z-index: 4;
+  color: #fff8e8;
+  background: #211c1a;
+  box-shadow: 0 3px 14px #291b2370;
+}
+.worship-projector[hidden], .worship-projector [hidden] { display: none; }
+.worship-display { height: var(--worship-height); background: #211c1a; }
+.worship-display iframe, .worship-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+.worship-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; padding: 3px 6px; }
+.worship-controls span { flex-basis: 100%; line-height: 1.45; padding: 6px 2px; font-size: .85rem; }
+.worship-controls a { color: #efdaac; font-size: .76rem; margin-right: auto; }
+.worship-controls button { border: none; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: .8rem; padding: 5px; }
+.worship-controls .worship-listen { background: #f0dbac; color: #37271d; }
+.worship-queue-body { display: grid; gap: 10px; padding: 0 20px 20px; }
+.worship-queue-body h3 { font-size: .86rem; color: var(--ink-soft); margin: 7px 0 0; }
+.worship-current, .worship-tracks { margin: 0; overflow-wrap: anywhere; }
+.worship-tracks { padding-inline-start: 1.4rem; }
+.worship-tracks li { padding-block: 3px; }
+.worship-empty { color: var(--ink-soft); list-style: none; margin-inline-start: -1.4rem; }
+.worship-form { display: flex; gap: 8px; margin-top: 8px; }
+.worship-form input { min-width: 0; flex: 1; }
+.worship-form button { flex-shrink: 0; }
+.worship-preview:not(:empty) { min-height: 200px; aspect-ratio: 16/9; }
+.worship-queue-body .groups-status { margin: 0; }
+@media (max-width: 680px) { .worship-projector { width: 200px; } }
+@media (max-height: 480px) and (orientation: landscape) {
+  .worship-projector { left: var(--safe-left); right: auto; top: calc(var(--safe-top) + 44px); width: 200px; }
+}
+.worship-projector[data-playing="false"] {
+  color: var(--ink);
+  background: #fff7e6;
+  border: 1px solid var(--paper-line);
+  border-radius: 12px;
+}
+.worship-projector[data-playing="false"] .worship-controls { padding: 6px 10px; }
+.worship-projector[data-playing="false"] .worship-controls a { color: var(--ink-soft); }
+.worship-projector[data-playing="false"] .worship-listen { background: var(--accent); color: white; padding-inline: 10px; }

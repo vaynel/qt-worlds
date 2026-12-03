@@ -15,6 +15,7 @@ import type { LetterResult, LetterService } from './letters.js';
 import { readBody, type ShotService } from './shots.js';
 import type { CampfireVoiceService } from './campfireVoice.js';
 import type { WeatherService } from './weather.js';
+import type { WorshipService } from './worship.js';
 import type { StatsService } from './stats.js';
 import type { DailyWord } from './dailyWord.js';
 import { nativityCardAt } from '../../shared/nativity.js';
@@ -130,6 +131,7 @@ export interface ApiDeps {
   footprints: FootprintService;
   shots: ShotService;
   campfireVoice: CampfireVoiceService;
+  worship: WorshipService;
   /** 서울 날씨 (test override only; clients get it over /ws). */
   weather?: WeatherService;
   /** 운영자 통계 (aggregates only; the /admin dashboard). */
@@ -204,6 +206,23 @@ export class Api {
     const r = (method: string, path: string, handler: Handler, opts: RouteOpts = {}) =>
       this.routes.push({ method, pattern: new RegExp(`^${path.replace(/:\w+/g, '([^/]+)')}$`), handler, opts });
     const open: RouteOpts = { consentFree: true };
+
+    r('GET', '/api/worship', ({ res, user }) => sendJson(res, 200, d.worship.state(user?.id ?? null)));
+    r('POST', '/api/worship/queue', async ({ req, res, user }) => {
+      const u = this.signedIn(user);
+      const state = await d.worship.add(u.id, await readJson(req), () => {
+        const current = this.signedIn(d.sessions.user(req));
+        if (current.id !== u.id) throw new HttpError(401, 'login_required', '다시 로그인해 주세요.');
+      });
+      sendJson(res, 200, state);
+    });
+    r('DELETE', '/api/worship/queue/:id', ({ res, user, params }) => {
+      sendJson(res, 200, d.worship.cancel(this.signedIn(user).id, id(params[0])));
+    });
+    r('POST', '/api/worship/skip', async ({ req, res, user }) => {
+      const u = this.admin(this.signedIn(user));
+      sendJson(res, 200, d.worship.skip(u.id, await readJson(req)));
+    });
 
     // ---------------- auth
     r('GET', '/api/auth/config', ({ res }) =>

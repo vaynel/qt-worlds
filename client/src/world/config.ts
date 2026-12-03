@@ -3,7 +3,7 @@
  * everything between them is procedural from the seed.
  */
 
-import { CAMPFIRE, LANTERN_HILL, LIBRARY, PLAZA as PLAZA_CENTRE, PRAYER_GARDEN } from '../../../shared/protocol';
+import { CAMPFIRE, LANTERN_HILL, LIBRARY, PLAZA as PLAZA_CENTRE, PRAYER_GARDEN, WORSHIP_SITE } from '../../../shared/protocol';
 
 export const DEFAULT_SEED = 'worlds-v1';
 
@@ -99,6 +99,15 @@ export const LANDMARKS: readonly LandmarkDef[] = [
 ];
 
 export const PLAZA = LANDMARKS[0];
+
+/** A dry, treeless stretch between the floating screen and the campfire. */
+export const SCREENING_CLEARING = {
+  x: WORSHIP_SITE.x,
+  z: WORSHIP_SITE.z + 2,
+  radius: 7.5,
+  falloff: 5,
+  height: LANDMARKS.find(l => l.id === 'campfire')!.height,
+};
 
 /**
  * Where a fresh player appears: just south of the plaza centre, facing north,

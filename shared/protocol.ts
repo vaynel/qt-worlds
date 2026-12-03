@@ -11,7 +11,7 @@ export const PROTOCOL_VERSION = 1;
  * Bump it (to the new 시행일) when the texts change materially: every account
  * is then asked to agree again on its next visit.
  */
-export const TERMS_VERSION = '2026-11-14';
+export const TERMS_VERSION = '2026-12-03';
 /** Minimum age for an account (만 14세 이상; PIPA art. 22-2). */
 export const MIN_AGE = 14;
 
@@ -110,6 +110,42 @@ export type VoiceSignal =
 
 /** Shared layout facts both sides need for validation (metres). */
 export const CAMPFIRE = { x: 50, z: -12, chatRadius: 12 } as const;
+export const WORSHIP_SITE = { x: CAMPFIRE.x + 14, z: CAMPFIRE.z - 10, radius: 22, fullVolumeRadius: 5, requestRadius: 12 } as const;
+export const WORSHIP_MAX_SECONDS = 15 * 60;
+export interface WorshipTrack {
+  id: number;
+  videoId: string;
+  title: string;
+  durationSec: number;
+  /** Sent only for the caller's own request. */
+  mine?: boolean;
+}
+export interface WorshipState {
+  now: number;
+  current: WorshipTrack & { startedAt: number };
+  queue: WorshipTrack[];
+}
+
+/** Only a canonical video ID reaches the player or oEmbed, never a submitted URL. */
+export function worshipVideoId(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 2048) return null;
+  const value = input.trim();
+  const validId = /^[A-Za-z0-9_-]{11}$/;
+  if (validId.test(value)) return value;
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.password || url.username || url.port) return null;
+    let id: string | null = null;
+    if (url.hostname === 'youtu.be' || url.hostname === 'www.youtu.be') id = url.pathname.slice(1);
+    if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(url.hostname)) {
+      id = url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:shorts|live|embed)\/([^/]+)\/?$/.exec(url.pathname)?.[1] ?? null;
+    }
+    return id && validId.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export const LANTERN_HILL = { x: 6, z: -76 } as const;
 export const PRAYER_GARDEN = { x: -52, z: -16 } as const;
 export const MAT_RING_RADIUS = 5.2;

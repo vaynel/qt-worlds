@@ -3,8 +3,8 @@
 A Korean devotional ("QT", 큐티) multiplayer world in the browser. People walk a low-poly 3D village,
 read today's word (오늘의 말씀), meditate (묵상), share meditations as lanterns (등불), chat at the
 campfire, pray in voice rooms, write and read testimonies and diaries in the library (이야기 도서관),
-and exchange letters (✉️ 답장 편지). The worship (찬양) YouTube player was removed on 2026-11-14 at the owner's
-request; don't re-add it.
+and exchange letters (✉️ 답장 편지). The outdoor 찬양 상영터 beside the campfire plays a shared song with distance-based
+volume. Members can request songs and guests can listen.
 
 - **Client:** `client/`. A single page built with Vite, TypeScript and three.js. There is no framework;
   the DOM is built with `el()`/`button()`.
@@ -152,10 +152,13 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   hide the item until an admin reviews it (`review = 'kept' | 'restored'`).
 - **Consent gating:** signed-in users must agree to the current `TERMS_VERSION` (이용약관, 개인정보처리방침,
   만 14세 이상) before anything is written. `/api/me` reports `needsConsent`.
-- **No worship player (owner decision, 2026-11-14):** the 찬양 YouTube player, its HUD button, settings slider and
-  every layout that made room for it were removed because the owner found it too distracting. Don't re-add worship
-  music, a YouTube embed or background worship audio. The HUD is exactly **말씀 · 모임 · ⚙**. The CSP allows only
-  our own origin (plus Google sign-in as a form target); nothing is loaded from a third party.
+- **Campfire worship screening (owner decision, 2026-12-03):** The outdoor screen has a shared playback clock
+  and song requests. `?at=worship` starts a visitor at the screen. Guests can enable YouTube locally.
+  `WORSHIP_SITE` defines the listening range. The client releases the player on leaving.
+  `/api/worship` returns the current track, its start time and the waiting list. Consenting members can submit
+  a video of up to 15 minutes, with one waiting request per account. `server/src/worship.ts` advances the
+  SQLite-backed queue and returns to the default song when it empties. The HUD remains **말씀 · 모임 · ⚙**.
+  Legal pages and the admin dashboard use the same-origin script policy.
 - **운영 통계 (`/admin`):** admins only (`WORLDS_ADMIN_EMAILS`, verified email); the page, its files and
   `/api/admin/stats*` are a plain `private, no-store` 404 for everyone else. Responses are aggregates only (never text,
   names, emails, ids or per-user rows; the st suite deep-scans them). New activity counters go through
@@ -213,7 +216,7 @@ throwaway DB on port 5188, then runs a phone and a desktop browser. It checks:
 
 - `/health`, `/api/me`, the CSP header, brotli/gzip encodings;
 - sign-up with consent, the world rendering, and the HUD's three buttons;
-- the phone pixel ratio, and that nothing (iframe, script, request) ever comes from YouTube;
+- the phone pixel ratio and that the entry area loads no YouTube player;
 - `/letters/unread` (and that sign-in never fetches the inbox);
 - 말씀 → 묵상 → 등불 (seen live by the other player);
 - render-on-demand under a phone sheet;
@@ -234,7 +237,8 @@ Which suite covers what:
 | m51 | anonymous lanterns |
 | m6 | Web Push, PWA, offline |
 | rx | 🏮 내 등불 반응: 아멘/기록/기도 pushes, merged bursts, 15-min hold, per-kind prefs, anonymity, online toast vs push, live counts |
-| m7 | legal pages, consent, backup, no YouTube (CSP, requests) |
+| worship | two-browser proximity, guest playback, shared timing, song submission, and leaving the venue |
+| m7 | legal pages, consent, backup, external-player CSP and entry-area privacy |
 | m8 | 꾸미기, outfit reports, admin |
 | m9 | 나눔 소품 가게 |
 | m10 | HUD and sheets |

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { TERMS_VERSION, worshipVideoId } from '../dist/shared/protocol.js';
+import { openDb } from '../dist/server/src/db.js';
+import { WorshipService } from '../dist/server/src/worship.js';
+
+function setup(t, title = async () => '공동 상영') {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  const user = db.prepare('INSERT INTO users(id,google_sub,nickname,created_at,terms_agreed_at,terms_version) VALUES (?,?,?,?,?,?)');
+  for (let id = 1; id <= 4; id++) user.run(id, 'user' + id, '성도' + id, 0, 0, TERMS_VERSION);
+  const clock = { now: 345_678 };
+  const service = () => new WorshipService(db, title, () => clock.now);
+  return { db, clock, service, worship: service() };
+}
+
+const body = (id, durationSec = 60) => ({ url: 'https://youtu.be/' + id, durationSec, requestId: 'request-' + id });
+const first = body('aaaaaaaaaaa');
+const second = body('bbbbbbbbbbb');
+
+test('screening only accepts canonical YouTube IDs from known video URLs', () => {
+  for (const url of ['aaaaaaaaaaa', first.url, 'https://www.youtube.com/watch?v=aaaaaaaaaaa&t=90', 'https://m.youtube.com/shorts/aaaaaaaaaaa'])
+    assert.equal(worshipVideoId(url), 'aaaaaaaaaaa');
+  for (const url of ['https://other.example/watch?v=aaaaaaaaaaa', 'https://youtube.com.other.example/watch?v=aaaaaaaaaaa', 'https://youtu.be@other.example/aaaaaaaaaaa', 'https://youtube.com/playlist?list=aaaaaaaaaaa', 'javascript:aaaaaaaaaaa', 'https://youtu.be/aaaaaaaaaaa/more', {}, ''])
+    assert.equal(worshipVideoId(url), null);
+});
+
+test('requested tracks share a server timeline, persist on restart, then return to the default', async t => {
+  const { worship, service, clock } = setup(t);
+  const initial = worship.state(null);
+  assert.equal(initial.current.id, 0);
+  assert.equal(initial.current.videoId, 'FKl_HuAfr7I');
+  assert.ok(initial.current.startedAt <= clock.now);
+  const a = await worship.add(1, first);
+  assert.equal(a.current.startedAt, clock.now);
+  assert.equal(a.current.mine, true);
+  clock.now += 5000;
+  const b = await worship.add(2, second);
+  assert.equal(b.current.startedAt, a.current.startedAt);
+  assert.equal(b.queue[0].mine, true);
+  assert.equal(await worship.add(2, second).then(s => s.queue.length), 1);
+  assert.deepEqual(Object.keys(service().state(null).queue[0]).sort(), ['id', 'videoId', 'title', 'durationSec'].sort());
+  clock.now = a.current.startedAt + 70_000;
+  assert.equal(service().state(null).current.startedAt, a.current.startedAt + 60_000);
+  assert.equal(worship.state(null).current.videoId, 'bbbbbbbbbbb');
+  clock.now += 90_000;
+  assert.equal(service().state(null).current.id, 0);
+  assert.equal((await worship.add(1, first)).current.id, 0); // a retry after completion
+});
+
+test('queue ownership, stale skips and bounds', async t => {
+  const { worship } = setup(t);
+  const { current } = await worship.add(1, first);
+  await assert.rejects(worship.add(2, first), { code: 'duplicate_video' });
+  const b = await worship.add(2, second);
+  await assert.rejects(worship.add(2, body('ccccccccccc')), { code: 'already_waiting' });
+  await assert.rejects(worship.add(3, body('ccccccccccc', 901)), { code: 'invalid_duration' });
+  assert.equal(worship.cancel(3, b.queue[0].id).queue.length, 1);
+  assert.equal(worship.cancel(2, b.queue[0].id).queue.length, 0);
+  assert.equal(worship.cancel(2, b.queue[0].id).queue.length, 0);
+  await worship.add(2, body('ccccccccccc'));
+  assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
+  assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
+  assert.throws(() => worship.cancel(2, worship.state(2).current.id), { code: 'already_playing' });
+});
+
+test('in-flight retries share one lookup; two simultaneous requests cannot enqueue the same song', async t => {
+  let resolve;
+  let calls = 0;
+  const metadata = new Promise(r => { resolve = r; });
+  const { worship } = setup(t, async () => { calls++; return metadata; });
+  const initial = worship.add(1, first);
+  const repeated = worship.add(1, first);
+  const other = worship.add(2, first);
+  assert.equal(calls, 2);
+  resolve('동시 신청');
+  assert.deepEqual(await initial, await repeated);
+  await assert.rejects(other, { code: 'duplicate_video' });
+  assert.deepEqual(worship.state(1).queue, []);
+});
+
+test('withdrawal removes requests and purging erases retained rows', async t => {
+  const { db, clock, worship } = setup(t);
+  await worship.add(1, first);
+  await worship.add(2, second);
+  db.prepare('DELETE FROM users WHERE id = 1').run();
+  assert.equal(worship.state(2).current.videoId, 'bbbbbbbbbbb');
+  clock.now += 86_400_000 + 65_000;
+  worship.sweep();
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM worship_requests').get().n, 0);
+});
+
+test('limits the whole queue and never commits a lookup after its session is revoked', async t => {
+  let resolve;
+  const pending = new Promise(r => { resolve = r; });
+  const { db, worship } = setup(t, async id => id === 'zzzzzzzzzzz' ? pending : id);
+  let authorized = true;
+  const attempt = worship.add(1, body('zzzzzzzzzzz'), () => {
+    if (!authorized) throw new Error('session revoked');
+  });
+  authorized = false;
+  resolve('로그아웃 뒤 응답');
+  await assert.rejects(attempt, /session revoked/);
+  assert.equal(worship.state(null).current.id, 0);
+  for (let id = 1; id <= 13; id++) {
+    if (id > 4) db.prepare('INSERT INTO users(id,google_sub,nickname,created_at,terms_agreed_at,terms_version) VALUES (?,?,?,?,?,?)')
+      .run(id, 'user' + id, '성도' + id, 0, 0, TERMS_VERSION);
+    await worship.add(id, body(String(id).padStart(11, '0')));
+  }
+  assert.equal(worship.state(null).queue.length, 12);
+  await assert.rejects(worship.add(1, body('ccccccccccc')), { code: 'queue_full' });
+  assert.throws(() => worship.skip(1, {}), { code: 'invalid_track' });
+});

@@ -246,6 +246,9 @@ export class AccountService {
       },
       appearance: this.looks?.export(userId) ?? null,
       propShop: this.shop?.export(userId) ?? null,
+      worshipRequests: this.db.prepare(
+        'SELECT video_id AS videoId, title, duration_sec AS durationSec, created_at AS createdAt, started_at AS startedAt, finished_at AS finishedAt FROM worship_requests WHERE user_id = ? ORDER BY id',
+      ).all(userId),
       // 이야기 도서관: my books (testimonies, diaries), 공감, 책갈피, books read, reports,
       // the draft, 발자취 (activity log) and my screenshots (images included).
       library: this.library ? { ...this.library.library.export(userId), ...(this.library.letters?.export(userId) ?? {}) } : null,

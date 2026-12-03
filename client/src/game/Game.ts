@@ -15,6 +15,7 @@ import { createNatFrame, natStory } from '../world/nativityStory';
 import { NAT_ROUTES, NAT_SITES, NAT_SPOTS, natRoute } from '../world/nativityLayout';
 import type { NativityCardId } from '../../../shared/nativity';
 import { LoginPrompt } from '../ui/LoginPrompt';
+import { consent, ConsentSheet } from '../ui/Legal';
 import { button, el } from '../ui/dom';
 import { LanternField } from '../world/LanternField';
 import { NameTag, type TagView } from '../world/NameTag';
@@ -46,6 +47,9 @@ import { ReportView } from '../ui/ReportView';
 import { AdminView } from '../ui/AdminView';
 import { getMe } from '../net/api';
 import { Social } from './Social';
+import { WorshipScreen } from './WorshipScreen';
+import { WorshipTheater } from '../world/WorshipTheater';
+import { WORSHIP_SITE } from '../../../shared/protocol';
 import { ShopClient } from './Shop';
 import { PropDock, ShopView } from '../ui/ShopView';
 import { PLAZA as PLAZA_CENTRE, PROPS, SHOP_STALL, shopWindowAt } from '../../../shared/protocol';
@@ -137,6 +141,10 @@ export class Game {
   private readonly terrainChecksum: number;
   private readonly audio: AudioEngine;
   private readonly devotion: Devotion;
+  private readonly theater: WorshipTheater;
+  private readonly worship: WorshipScreen;
+  private worshipDistance = Infinity;
+  private viewport!: DOMRect;
   private readonly interior = new Interior();
   /** 이야기 도서관 hall (shared interior). */
   private readonly library = new LibraryInterior();
@@ -225,10 +233,16 @@ export class Game {
       shadows,
     });
 
+    this.theater = new WorshipTheater(this.world.field);
+    this.world.landmarks.group.add(this.theater.group);
+    this.world.landmarks.colliders.push(this.theater.signCollider);
+
     // ?at=<landmark id> starts next to a landmark (QA / sharing a place).
     const at = LANDMARKS.find((l) => l.id === params.get('at'));
     let start = SPAWN;
-    if (at && at.id !== 'plaza') {
+    if (params.get('at') === 'worship') {
+      start = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius, yaw: 0 };
+    } else if (at && at.id !== 'plaza') {
       // Stand on the plaza-facing side, looking at the landmark.
       const dx = -at.x;
       const dz = -at.z;
@@ -244,6 +258,7 @@ export class Game {
 
     this.rig = new CameraRig(this.camera, (x, z) => this.world.groundHeight(x, z), start.yaw);
     this.rig.setPortrait(canvas.clientWidth / Math.max(1, canvas.clientHeight) < 0.8);
+    if (params.get('at') === 'worship') this.rig.pitch = 0.16;
     this.rig.snap(this.player.position);
 
     this.input = new Input(
@@ -295,6 +310,14 @@ export class Game {
     }
     this.store = session.store;
     this.account = session.account;
+    this.worship = new WorshipScreen({
+      signedIn: () => !!this.account && !consent.needed,
+      isAdmin: () => this.isAdmin,
+      needLogin: () => this.account && consent.needed
+        ? new ConsentSheet().open()
+        : this.loginPrompt.open('로그인하면 함께 들을 찬양을 신청할 수 있어요.', ''),
+      toast: (text) => this.hud.toast(text, this.elapsed, 4),
+    });
     // After the voice chip exists: the HUD dock sits below it (CSS sibling rule).
     this.setupShop(session);
     this.lanterns = new LanternField(this.world.field);
@@ -475,6 +498,7 @@ export class Game {
         return;
       }
       if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 8 && performance.now() - s0.t < 450) {
+        if (this.tapWorship(e.clientX, e.clientY)) return;
         if (!this.devotion.tap(e.clientX, e.clientY, canvas) && !this.tapLantern(e.clientX, e.clientY) && !this.tapNativity(e.clientX, e.clientY)) this.tapPerson(e.clientX, e.clientY);
       }
     });
@@ -620,7 +644,23 @@ export class Game {
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearLantern !== null) return void this.openLantern(this.nearLantern);
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearNativity) return void this.openNativity(this.nearNativity);
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearShop) return this.openShop();
+    if (this.player.seat < 0 && !this.social.seatAction(false) && this.worshipDistance <= WORSHIP_SITE.requestRadius) return this.openWorship();
     this.social.toggleSeat();
+  }
+
+  private openWorship() {
+    if (!this.session.net) return this.hud.toast('월드에 접속하면 찬양을 함께 들을 수 있어요.', this.elapsed, 4);
+    this.worship.openQueue();
+  }
+
+  private tapWorship(clientX: number, clientY: number) {
+    if (this.worshipDistance > WORSHIP_SITE.requestRadius) return false;
+    const r = this.viewport;
+    const ndc = new THREE.Vector2((clientX - r.left) / r.width * 2 - 1, 1 - (clientY - r.top) / r.height * 2);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    if (!this.theater.hit(this.raycaster)) return false;
+    this.openWorship();
+    return true;
   }
 
   // ------------------------------------------------------------------ 나눔 소품 가게 (M9)
@@ -1407,6 +1447,7 @@ export class Game {
   }
 
   private readonly resize = () => {
+    this.viewport = this.canvas.getBoundingClientRect();
     const w = Math.max(1, this.canvas.clientWidth);
     const h = Math.max(1, this.canvas.clientHeight);
     // Pixel ratio is a fill-rate budget; ⚙ → 🎨 화면 picks it (default 선명).
@@ -1578,6 +1619,14 @@ export class Game {
       muffle: indoor ? 1 : 0,
     });
     this.audio.tick();
+    this.worshipDistance = indoor || this.transitioning ? Infinity : Math.hypot(p.x - WORSHIP_SITE.x, p.z - WORSHIP_SITE.z);
+    const distance = this.session.net ? this.worshipDistance : Infinity;
+    if (distance < WORSHIP_SITE.radius) this.camera.updateMatrixWorld();
+    this.worship.update({
+      distance,
+      screen: distance < WORSHIP_SITE.radius ? this.theater.projection(this.camera, this.viewport) : null,
+      volume: this.audio.muted ? 0 : this.audio.settings.master / 100,
+    });
   }
 
   private updateHud() {
@@ -1602,13 +1651,14 @@ export class Game {
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
     else if (!seatLabel && this.nearNativity) this.hud.setAction(touch ? '성탄 이야기 말씀 보기' : '성탄 이야기 말씀 보기 (E)');
     else if (!seatLabel && this.nearShop) this.hud.setAction(touch ? shopLabel : `${shopLabel} (E)`);
+    else if (!seatLabel && this.worshipDistance <= WORSHIP_SITE.requestRadius) this.hud.setAction(touch ? '찬양 신청판' : '찬양 신청판 (E)');
     else this.hud.setAction(seatLabel);
     this.propDock.setNearPlaza(Math.hypot(p0.x - PLAZA_CENTRE.x, p0.z - PLAZA_CENTRE.z) < 16);
     this.propDock.update();
 
     const p = this.player.position;
     const here = this.world.locate(p.x, p.z);
-    this.hud.setPlace(here ? here.name : (this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
+    this.hud.setPlace(this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius ? '찬양 상영터' : (here?.name ?? this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
 
     const dn = this.world.dayNight;
     this.hud.setClock(dn.formatClock(), dn.phase, dn.night > 0.5);
@@ -1626,7 +1676,8 @@ export class Game {
     } else {
       this.hud.clearPrompt('closet-door');
       this.hud.clearPrompt('library-door');
-      if (here) this.hud.showPrompt(here.id, here.name, here.blurb, this.elapsed);
+      if (this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius) this.hud.showPrompt('worship', '찬양 상영터', '신청판에 올린 찬양을 가까이에서 함께 들어요.', this.elapsed);
+      else if (here) this.hud.showPrompt(here.id, here.name, here.blurb, this.elapsed);
       else this.hud.clearPrompt();
     }
     this.hud.update(this.elapsed, this.input.hasMoved);
@@ -1714,7 +1765,7 @@ export class Game {
       t.request('emote', '마음을 표현해 보세요', () => byId('emote-btn'));
     }
     // A sheet, the install card or a door transition: wait.
-    t.update(Modal.anyOpen || this.transitioning || !!byId('install-offer'));
+    t.update(Modal.anyOpen || this.transitioning || this.worship.showingVideo || !!byId('install-offer'));
   }
 
   private updateLibraryHud(touch: boolean) {
@@ -1826,6 +1877,8 @@ export class Game {
     this.input.dispose();
     window.removeEventListener('keydown', this.onKeyDown);
     this.social.dispose();
+    this.worship.dispose();
+    this.theater.dispose();
     this.interior.dispose();
     this.library.dispose();
     this.world.chunks.dispose();

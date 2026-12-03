@@ -588,6 +588,23 @@ export const MIGRATIONS: string[] = [
     sent_at INTEGER NOT NULL
   );
   `,
+  // v18: shared worship screenings. Finished requests are retained one day for retries.
+  `
+  CREATE TABLE worship_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    video_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    duration_sec INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER,
+    UNIQUE (user_id, request_id)
+  );
+  CREATE INDEX worship_live ON worship_requests(id) WHERE finished_at IS NULL;
+  CREATE INDEX worship_finished ON worship_requests(finished_at) WHERE finished_at IS NOT NULL;
+  `,
 ];
 
 export function openDb(path = defaultDbPath()): DB {

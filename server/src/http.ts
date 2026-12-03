@@ -449,7 +449,7 @@ export class StaticClient {
       'x-content-type-options': 'nosniff',
       'cache-control': isHtml || isWorker ? 'no-cache' : pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600',
       vary: 'accept-encoding',
-      ...(isHtml ? securityHeaders(info) : {}),
+      ...(isHtml ? securityHeaders(info, file === join(this.root, 'index.html')) : {}),
     };
     if (req.headers['if-none-match'] === entry.etag) {
       res.writeHead(304, headers);
@@ -471,14 +471,15 @@ export class StaticClient {
 
 /**
  * Headers for HTML documents. The CSP allows our own origin (+ ws/wss to it)
- * and Google sign-in as a form/navigation target. No third-party scripts,
- * frames or images.
+ * and Google sign-in as a form/navigation target. Only the world document
+ * embeds YouTube's player for the campfire screening area.
  */
-export function securityHeaders(info: RequestInfo): Record<string, string> {
+export function securityHeaders(info: RequestInfo, world = false): Record<string, string> {
   const host = (info.host || 'localhost').replace(/[^a-z0-9.:\-]/g, '');
   const csp = [
     "default-src 'self'",
-    "script-src 'self'",
+    world ? "script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/" : "script-src 'self'",
+    world ? "frame-src https://www.youtube-nocookie.com" : "frame-src 'none'",
     "img-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",

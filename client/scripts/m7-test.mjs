@@ -8,8 +8,7 @@
 //  - 회원 탈퇴: everything gone (checked in the throwaway DB), live take-down for others,
 //    group ownership handed over / empty group deleted, nickname reusable, old cookie dead
 //  - backup pruning keeps BACKUP_KEEP
-//  - no YouTube anywhere: the privacy policy and terms no longer mention it, the CSP
-//    allows no third-party script/frame/image (worship was removed 2026-11-14)
+//  - legal pages disclose the outdoor YouTube player and load without it
 // Builds its own client (vite build into data/test/m7-dist) and serves it from the
 // server (production-like headers). Port: TEST_SERVER_PORT (default 5186).
 //   cd server && npm run build && cd ../client && node scripts/m7-test.mjs
@@ -188,7 +187,7 @@ try {
     check(`${path}: 200 HTML with the key sections`, res.status === 200 && /text\/html/.test(res.headers.get('content-type')) && missing.length === 0, missing.join(', '));
     check(`${path}: its own page, not the SPA fallback`, !html.includes('id="world-canvas"') && html.includes(`id="legal-${path.slice(1)}"`));
     check(`${path}: security headers (CSP, no-cache)`, /default-src 'self'/.test(res.headers.get('content-security-policy') ?? '') && res.headers.get('cache-control') === 'no-cache');
-    check(`${path}: no YouTube or 찬양 player wording left`, !/youtube|찬양/i.test(html), (html.match(/.{30}(youtube|찬양).{30}/i) ?? [''])[0]);
+    check(`${path}: discloses the screening area without enabling YouTube on the legal page`, html.includes('찬양 상영터') && html.includes('YouTube') && !/youtube/i.test(res.headers.get('content-security-policy') ?? ''));
     check(`${path}: link back to the world, no scripts`, html.includes('href="/" id="legal-back"') && !/<script/i.test(html));
   }
   check('/privacy.html also serves the page', (await fetch(`${ORIGIN}/privacy.html`)).status === 200);
@@ -570,7 +569,7 @@ try {
   {
     const res = await fetch(BASE);
     const csp = res.headers.get('content-security-policy') ?? '';
-    check('CSP: no YouTube / ytimg, no frame-src, scripts and images from self only', !/youtube|ytimg|frame-src/i.test(csp) && /script-src 'self';/.test(csp) && /img-src 'self' data: blob:;/.test(csp), csp);
+    check('game CSP permits the privacy-enhanced player and restricts images', csp.includes('https://www.youtube-nocookie.com') && /img-src 'self' data: blob:;/.test(csp), csp);
     const yctx = await browser.newContext(desktop);
     const Y = await yctx.newPage();
     const yt = [];
