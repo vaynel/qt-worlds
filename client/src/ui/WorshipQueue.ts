@@ -90,6 +90,7 @@ export class WorshipQueue {
     this.notice.setAttribute('role', 'status');
     const body = el('div', 'worship-queue-body');
     body.append(el('h3', '', '지금 상영 중'), this.current, this.disclosure, this.playback, this.skip, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
+    body.append(el('small', '', '곡 신청 중에도 찬양이 이어져요. 제안 by JK'));
     this.modal.sheet.append(head, this.screenSlot, body);
   }
 
