@@ -10,6 +10,26 @@ const db = freshDb('worship-' + port);
 const front = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius };
 const far = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.radius + 5 };
 const active = (page) => page.evaluate(() => window.testPlayers.findLast(p => p.projector && !p.destroyed));
+const defaults = ['zNfnWXIK-AE', 'RORNdYLe7LI', '2hpCeV0_tO4'];
+
+// Land far enough into the next slot to distinguish a synchronized seek from
+// playing at zero. Move any queued start by the same amount as the playlist.
+function advancePastDefault(track) {
+  if (track.id !== 0) throw new Error('Expected a default worship track');
+  const elapsed = track.startedAt + track.durationSec * 1000 - Date.now() + 12_000;
+  const fixture = openDb(db);
+  try {
+    fixture.transaction(() => {
+      fixture.prepare('UPDATE worship_playlist_clock SET cycle_started_at = cycle_started_at - ? WHERE id = 1 AND paused_at IS NULL').run(elapsed);
+      fixture.prepare('UPDATE worship_queue_start SET starts_at = starts_at - ? WHERE id = 1').run(elapsed);
+    })();
+  } finally { fixture.close(); }
+}
+
+function playingOnBoth(pages, videoId) {
+  return Promise.all(pages.map(page => until(page, id =>
+    window.testPlayers.some(p => p.projector && !p.destroyed && p.id === id && p.state === 1), videoId)));
+}
 
 // The camera follows the avatar. Aim the camera after each move so attenuating the sound
 // and turning the screen out of view are exercised as two separate interactions.
@@ -135,13 +155,6 @@ try {
   const g = await guest.newPage();
   const m = await member.newPage();
   await Promise.all([join(g, base, '손님', query), loginJoin(m, base, 'worship-a', '찬양신청', query)]);
-  // A song already in progress, independent of which second of the default loop the suite starts in.
-  const fixture = openDb(db);
-  try {
-    const start = Date.now() - 10_000;
-    fixture.prepare(`INSERT INTO worship_requests(user_id, request_id, video_id, title, duration_sec, created_at, started_at)
-      SELECT id, 'playing-request', 'PlayingTest', '첫 찬양', 900, ?, ? FROM users WHERE nickname = ?`).run(start, start, '찬양신청');
-  } finally { fixture.close(); }
   check('no player at the plaza', !await active(g) && !await active(m));
   await Promise.all([faceScreen(g, front), faceScreen(m, front)]);
   await g.locator('.worship-listen').first().waitFor();
@@ -150,7 +163,8 @@ try {
   for (const p of [g, m]) await until(p, () => window.testPlayers.some(s => !s.destroyed && s.state === 1 && s.volume > 0));
   const full = (await active(g)).volume;
   const serverState = await (await g.request.get(base + 'api/worship')).json();
-  check('both listeners join the same song', (await active(g)).id === serverState.current.videoId && (await active(m)).id === serverState.current.videoId);
+  check('both listeners start with the first default worship song', serverState.current.id === 0 &&
+    serverState.current.videoId === defaults[0] && (await active(g)).id === defaults[0] && (await active(m)).id === defaults[0]);
   for (const [page, device] of [[g, 'phone'], [m, 'desktop']]) {
     await checkSurface(page, device, false);
     await faceScreen(page, { x: WORSHIP_SITE.x + 6.5, z: WORSHIP_SITE.z + 4 }, 0.92, 0.18);
@@ -201,20 +215,19 @@ try {
   const shared = await guestPoll.json();
   check('the next request is on the board while the current track keeps its start time',
     await queue.locator('.worship-tracks').getByText('테스트 찬양').isVisible() &&
-    shared.current.videoId === 'PlayingTest' && shared.current.startedAt === serverState.current.startedAt);
+    shared.current.videoId === defaults[0] && shared.current.startedAt === serverState.current.startedAt);
   await queue.getByRole('button', { name: '닫기', exact: true }).click();
   const after = await Promise.all(listeners.map(active));
   for (const [i, listener] of ['requester', 'guest'].entries()) {
     const a = after[i], b = before[i];
     check(listener + ' keeps playing through preview, submit and board close',
-      b?.state === 1 && a?.state === 1 && a.id === 'PlayingTest' && a.volume > 0 &&
+      b?.state === 1 && a?.state === 1 && a.id === defaults[0] && a.volume > 0 &&
       a.instance === b.instance && a.pauses === b.pauses && a.loads === b.loads);
   }
-  // Drive a real transition after verifying continuity; every listener uses the same queue and server clock.
-  await openQueue.click();
-  await queue.getByRole('button', { name: '이 곡 건너뛰기' }).click();
-  for (const p of listeners) await until(p, () => window.testPlayers.some(s => s.projector && !s.destroyed && s.id === 'WorshipTest' && s.state === 1));
+  advancePastDefault(shared.current);
+  await playingOnBoth(listeners, 'WorshipTest');
   check('both listeners hear the queued song when the current track advances', (await active(g)).id === (await active(m)).id);
+  await openQueue.click();
   await queue.getByRole('button', { name: '내 기기에서 상영 끄기' }).click();
   await queue.getByRole('button', { name: '닫기', exact: true }).click();
   await until(m, () => !window.testPlayers.some(p => !p.destroyed));
@@ -228,7 +241,21 @@ try {
   await g.locator('#action-btn').filter({ hasText: /찬양/ }).click();
   await checkBoardPlayer(g, 'phone', guestPlayer);
   await g.locator('[data-worship-queue]').getByRole('button', { name: '닫기', exact: true }).click();
-  check('visitor cannot submit to the shared queue', (await g.request.post(base + 'api/worship/queue', { data: { url: 'FKl_HuAfr7I', durationSec: 343, requestId: 'guest-request' } })).status() === 401);
+  check('visitor cannot submit to the shared queue', (await g.request.post(base + 'api/worship/queue', { data: { url: defaults[0], durationSec: 370, requestId: 'guest-request' } })).status() === 401);
+  await faceScreen(g, front);
+  await openQueue.click();
+  await queue.getByRole('button', { name: '이 곡 건너뛰기' }).click();
+  // After a request, resume at song two, naturally advance to three and wrap to one.
+  for (const id of [defaults[1], defaults[2], defaults[0]]) {
+    await playingOnBoth(listeners, id);
+    const snapshot = await (await g.request.get(base + 'api/worship')).json();
+    const times = await Promise.all(listeners.map(readTime));
+    const expected = (snapshot.now - snapshot.current.startedAt) / 1000;
+    check('both listeners play default song ' + (defaults.indexOf(id) + 1) + ' at the shared position',
+      snapshot.current.id === 0 && snapshot.current.videoId === id && times.every(t => Math.abs(t - expected) < 6) &&
+      await queue.locator('.worship-current').textContent() === snapshot.current.title);
+    if (id !== defaults[0]) advancePastDefault(snapshot.current);
+  }
 } catch (err) {
   check('worship browser scenario completed', false, String(err.stack || err));
 } finally {

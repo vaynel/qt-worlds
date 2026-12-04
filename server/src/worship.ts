@@ -2,12 +2,32 @@ import { TERMS_VERSION, WORSHIP_MAX_SECONDS, worshipVideoId, type WorshipState, 
 import type { DB } from './db.js';
 import { HttpError, RateLimiter } from './http.js';
 
-const DEFAULT_TRACK: WorshipTrack = {
+const DEFAULT_TRACKS: WorshipTrack[] = [
+  { id: 0, videoId: 'zNfnWXIK-AE', title: '나는 보기 원하네 | 한밤의 프레이즈 X GIFTED', durationSec: 370 },
+  { id: 0, videoId: 'RORNdYLe7LI', title: '나를 세상의 빛으로 Room Live Worship', durationSec: 285 },
+  { id: 0, videoId: '2hpCeV0_tO4', title: '주 예수 내 산 소망 | Living Hope | OPEN WORSHIP | Solus Christus : 예수 그리스도', durationSec: 531 },
+];
+const CYCLE_MS = DEFAULT_TRACKS.reduce((sum, track) => sum + track.durationSec * 1000, 0);
+// A request queued on the previous release keeps its promised start after this song.
+const PREVIOUS_DEFAULT: WorshipTrack = {
   id: 0, videoId: 'FKl_HuAfr7I', title: '나를 향한 주의 사랑 · 어노인팅', durationSec: 343,
 };
 const MAX_WAITING = 12;
 const RETAIN_MS = 86_400_000;
 type Row = WorshipTrack & { userId: number; startedAt: number | null };
+type PlaylistClock = { cycleStartedAt: number; pausedAt: number | null };
+
+function defaultAt(cycleStartedAt: number, now: number): WorshipState['current'] {
+  if (now < cycleStartedAt) return { ...PREVIOUS_DEFAULT, startedAt: cycleStartedAt - PREVIOUS_DEFAULT.durationSec * 1000 };
+  const offset = (now - cycleStartedAt) % CYCLE_MS;
+  let start = now - offset;
+  for (const track of DEFAULT_TRACKS) {
+    const end = start + track.durationSec * 1000;
+    if (now < end) return { ...track, startedAt: start };
+    start = end;
+  }
+  throw new Error('Invalid worship playlist duration');
+}
 
 export async function worshipTitle(videoId: string): Promise<string> {
   const endpoint = new URL('https://www.youtube.com/oembed');
@@ -52,16 +72,22 @@ export class WorshipService {
     const track = (row: Row): WorshipTrack => ({
       id: row.id, videoId: row.videoId, title: row.title, durationSec: row.durationSec, ...(row.userId === userId ? { mine: true } : {}),
     });
-    const period = DEFAULT_TRACK.durationSec * 1000;
-    const defaultTrack = { ...DEFAULT_TRACK, startedAt: Math.floor(now / period) * period };
-    let start = now;
-    if (rows[0]?.startedAt === null) {
-      const scheduled = this.db.prepare('SELECT starts_at FROM worship_queue_start WHERE id = 1').get() as { starts_at: number } | undefined;
-      if (scheduled) {
-        if (now < scheduled.starts_at) return { now, current: defaultTrack, queue: rows.map(track) };
-        start = scheduled.starts_at;
-        this.db.prepare('DELETE FROM worship_queue_start WHERE id = 1').run();
-      }
+    const scheduled = rows[0]?.startedAt === null
+      ? this.db.prepare('SELECT starts_at FROM worship_queue_start WHERE id = 1').get() as { starts_at: number } | undefined
+      : undefined;
+    let start = rows[0]?.startedAt ?? scheduled?.starts_at ?? now;
+    let clock = this.db.prepare('SELECT cycle_started_at AS cycleStartedAt, paused_at AS pausedAt FROM worship_playlist_clock WHERE id = 1').get() as PlaylistClock | undefined;
+    if (!clock) {
+      // Fresh installs start with track one. An existing request queue runs to
+      // completion before that first song; its playback and deadlines survive the upgrade.
+      clock = { cycleStartedAt: start, pausedAt: null };
+      this.db.prepare('INSERT INTO worship_playlist_clock(id, cycle_started_at) VALUES (1, ?)').run(start);
+    }
+    if (scheduled && now < start) return { now, current: defaultAt(clock.cycleStartedAt, now), queue: rows.map(track) };
+    if (scheduled) this.db.prepare('DELETE FROM worship_queue_start WHERE id = 1').run();
+    if (rows.length && clock.pausedAt === null) {
+      clock.pausedAt = start;
+      this.db.prepare('UPDATE worship_playlist_clock SET paused_at = ? WHERE id = 1').run(start);
     }
     for (const [index, row] of rows.entries()) {
       start = row.startedAt ?? start;
@@ -74,7 +100,13 @@ export class WorshipService {
       if (row.startedAt === null) this.db.prepare('UPDATE worship_requests SET started_at = ? WHERE id = ?').run(start, row.id);
       return { now, current: { ...track(row), startedAt: start }, queue: rows.slice(index + 1).map(track) };
     }
-    return { now, current: defaultTrack, queue: [] };
+    if (clock.pausedAt !== null) {
+      // Resume at the exact end of the requests, even if the next listener
+      // arrives several songs later. A skip or withdrawal ends playback at now.
+      clock.cycleStartedAt += start - clock.pausedAt;
+      this.db.prepare('UPDATE worship_playlist_clock SET cycle_started_at = ?, paused_at = NULL WHERE id = 1').run(clock.cycleStartedAt);
+    }
+    return { now, current: defaultAt(clock.cycleStartedAt, now), queue: [] };
   }
 
   state(userId: number | null): WorshipState {
@@ -94,7 +126,8 @@ export class WorshipService {
     const requestId = body.requestId;
     if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) throw new HttpError(400, 'invalid_request', '신청 번호를 확인해 주세요.');
     // The first-party player supplies the suggested length for non-catalogue videos. Bound its slot on the server.
-    const seconds = videoId === DEFAULT_TRACK.videoId ? DEFAULT_TRACK.durationSec : body.durationSec;
+    const known = DEFAULT_TRACKS.find(track => track.videoId === videoId);
+    const seconds = known?.durationSec ?? body.durationSec;
     if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > WORSHIP_MAX_SECONDS)
       throw new HttpError(400, 'invalid_duration', '15분 이하의 녹화된 찬양 영상을 골라 주세요.');
 
@@ -110,7 +143,7 @@ export class WorshipService {
     if (inflight || this.lookups.size >= 12 || !this.lookupLimit.hit(String(userId))) throw new HttpError(429, 'rate_limited', '잠시 뒤 다시 신청해 주세요.');
     this.checkQueue(this.state(userId), videoId);
     const submit = async () => {
-      const title = videoId === DEFAULT_TRACK.videoId ? DEFAULT_TRACK.title : await this.title(videoId);
+      const title = known?.title ?? await this.title(videoId);
       return this.db.transaction(() => {
         const now = this.clock();
         // Recheck the same session after the remote lookup, before committing its request.

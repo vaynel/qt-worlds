@@ -212,7 +212,7 @@ export class WorshipScreen {
 
   private accept(state: WorshipState) {
     if (!this.active || (this.state && state.now < this.state.now)) return;
-    const key = state.current.id + '/' + state.current.startedAt;
+    const key = state.current.id + '/' + state.current.videoId + '/' + state.current.startedAt;
     const changed = this.trackKey !== key;
     this.state = state;
     this.fetchError = '';

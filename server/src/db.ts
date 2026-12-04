@@ -619,6 +619,14 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE chalk_receipts (day TEXT NOT NULL, token BLOB PRIMARY KEY);
   CREATE INDEX chalk_receipts_day ON chalk_receipts(day);
   `,
+  // v21: shared playlist phase. While requests play, pause it at the next default song.
+  `
+  CREATE TABLE worship_playlist_clock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    cycle_started_at INTEGER NOT NULL,
+    paused_at INTEGER
+  );
+  `,
 ];
 
 export function openDb(path = defaultDbPath()): DB {

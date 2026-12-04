@@ -18,6 +18,25 @@ const body = (id, durationSec = 60) => ({ url: 'https://youtu.be/' + id, duratio
 const first = body('aaaaaaaaaaa');
 const second = body('bbbbbbbbbbb');
 const endsAt = track => track.startedAt + track.durationSec * 1000;
+const defaults = ['zNfnWXIK-AE', 'RORNdYLe7LI', '2hpCeV0_tO4'];
+
+test('the three default songs loop in order for all listeners across restarts and idle periods', t => {
+  const { worship, service, clock } = setup(t);
+  const durations = [370, 285, 531];
+  for (let i = 0; i < defaults.length; i++) {
+    const current = worship.state(null).current;
+    assert.equal(current.id, 0);
+    assert.equal(current.videoId, defaults[i]);
+    assert.equal(current.durationSec, durations[i]);
+    assert.equal(current.startedAt, clock.now);
+    clock.now = endsAt(current) - 1;
+    assert.deepEqual(service().state(2).current, current);
+    clock.now++;
+  }
+  clock.now += 97 * 1_186_000 + 1234;
+  assert.equal(service().state(null).current.videoId, defaults[0]);
+  assert.equal(worship.state(null).current.startedAt, clock.now - 1234);
+});
 
 test('screening only accepts canonical YouTube IDs from known video URLs', () => {
   for (const url of ['aaaaaaaaaaa', first.url, 'https://www.youtube.com/watch?v=aaaaaaaaaaa&t=90', 'https://m.youtube.com/shorts/aaaaaaaaaaa'])
@@ -30,7 +49,7 @@ test('requested tracks share a server timeline, persist on restart, then return 
   const { worship, service, clock } = setup(t);
   const initial = worship.state(null);
   assert.equal(initial.current.id, 0);
-  assert.equal(initial.current.videoId, 'FKl_HuAfr7I');
+  assert.equal(initial.current.videoId, defaults[0]);
   assert.ok(initial.current.startedAt <= clock.now);
   const a = await worship.add(1, first);
   assert.deepEqual(a.current, initial.current);
@@ -55,8 +74,43 @@ test('requested tracks share a server timeline, persist on restart, then return 
   assert.equal(service().state(null).current.startedAt, endsAt(playing.current));
   assert.equal(worship.state(null).current.id, b.queue[1].id);
   clock.now += 90_000;
-  assert.equal(service().state(null).current.id, 0);
+  const resumed = service().state(null).current;
+  assert.equal(resumed.videoId, defaults[1]);
+  assert.equal(resumed.startedAt, endsAt(initial.current) + 120_000);
   assert.equal((await worship.add(1, first)).current.id, 0); // a retry after completion
+});
+
+test('a long request pauses the default order and downtime after it counts toward the resumed music', async t => {
+  const { worship, service, clock } = setup(t);
+  const origin = clock.now;
+  worship.state(null);
+  clock.now += 380_000;
+  const { current } = await worship.add(1, body('ccccccccccc', 900));
+  assert.equal(current.videoId, defaults[1]);
+  const resumeAt = endsAt(current) + 900_000;
+  clock.now = resumeAt + 530_900;
+  const resumed = service().state(null).current;
+  assert.equal(resumed.videoId, defaults[2]);
+  assert.equal(resumed.startedAt, resumeAt);
+  clock.now += 100;
+  assert.equal(service().state(null).current.videoId, defaults[0]);
+  assert.equal(worship.state(1).current.startedAt, origin + 2_086_000);
+});
+
+test('a request scheduled before the playlist upgrade keeps its deadline, followed by the new first song', t => {
+  const { db, clock, service } = setup(t);
+  const switchAt = clock.now + 100_000;
+  db.prepare('INSERT INTO worship_queue_start VALUES (1, ?)').run(switchAt);
+  db.prepare('INSERT INTO worship_requests(user_id, request_id, video_id, title, duration_sec, created_at) VALUES (1, ?, ?, ?, 60, ?)').run('pre-upgrade', 'aaaaaaaaaaa', '기존 신청', clock.now);
+  const waiting = service().state(null);
+  assert.equal(waiting.current.videoId, 'FKl_HuAfr7I');
+  assert.equal(endsAt(waiting.current), switchAt);
+  clock.now = switchAt;
+  assert.equal(service().state(null).current.title, '기존 신청');
+  clock.now += 60_000;
+  const current = service().state(null).current;
+  assert.equal(current.videoId, defaults[0]);
+  assert.equal(current.startedAt, clock.now);
 });
 
 test('queue ownership, stale skips and bounds', async t => {
@@ -75,6 +129,12 @@ test('queue ownership, stale skips and bounds', async t => {
   assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
   assert.equal(worship.skip(1, current).current.videoId, 'ccccccccccc');
   assert.throws(() => worship.cancel(2, worship.state(2).current.id), { code: 'already_playing' });
+  clock.now += 5000;
+  const lastRequest = worship.state(1).current;
+  const resumed = worship.skip(1, lastRequest).current;
+  assert.equal(resumed.videoId, defaults[1]);
+  assert.equal(resumed.startedAt, clock.now);
+  assert.deepEqual(worship.skip(1, lastRequest).current, resumed);
 });
 
 test('canceling the first waiting request preserves the current default and the next request starts at its end', async t => {
