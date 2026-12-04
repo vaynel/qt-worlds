@@ -91,7 +91,7 @@ export class ChunkManager {
     this.update(x, z, Infinity);
   }
 
-  update(x: number, z: number, budget = 2): void {
+  update(x: number, z: number, budget = 1): void {
     const pcx = Math.floor(x / CHUNK_SIZE);
     const pcz = Math.floor(z / CHUNK_SIZE);
     const key = `${pcx},${pcz}`;
@@ -165,7 +165,7 @@ export class ChunkManager {
     const heights = new Float32Array(n * n);
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
-        heights[j * n + i] = this.field.rawHeight(ox + i * CELL_SIZE, oz + j * CELL_SIZE);
+        heights[j * n + i] = this.field.gridHeight(ox / CELL_SIZE + i, oz / CELL_SIZE + j);
       }
     }
 
@@ -179,13 +179,15 @@ export class ChunkManager {
       bx: number, bz: number, bh: number,
       cx: number, cz: number, ch: number,
     ) => {
-      positions.set([ax, ah, az, bx, bh, bz, cx, ch, cz], p);
+      positions[p] = ax; positions[p + 1] = ah; positions[p + 2] = az;
+      positions[p + 3] = bx; positions[p + 4] = bh; positions[p + 5] = bz;
+      positions[p + 6] = cx; positions[p + 7] = ch; positions[p + 8] = cz;
       const mx = (ax + bx + cx) / 3;
       const mz = (az + bz + cz) / 3;
       const mh = (ah + bh + ch) / 3;
       const slope = (Math.max(ah, bh, ch) - Math.min(ah, bh, ch)) / CELL_SIZE;
       this.field.faceColor(ox + mx, oz + mz, mh, slope, this.color);
-      for (let k = 0; k < 3; k++) colors.set([this.color.r, this.color.g, this.color.b], p + k * 3);
+      for (let k = 0; k < 3; k++) this.color.toArray(colors, p + k * 3);
       p += 9;
     };
 

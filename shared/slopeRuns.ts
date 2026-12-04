@@ -1,4 +1,4 @@
-import { SLOPE, rideFinishAt, ridePath, steerRide, type SlopeAction, type SlopeEnd, type SlopeRide } from './slope.js';
+import { SLOPE, SLOPE_INPUT_WINDOW_MS, rideFinishAt, ridePath, steerRide, type SlopeAction, type SlopeEnd, type SlopeRide } from './slope.js';
 
 /** Ephemeral seating, like campfire logs. Keys are connection IDs, never account IDs. */
 export class SlopeRuns {
@@ -20,19 +20,22 @@ export class SlopeRuns {
 
   act(id: string, name: string, position: { x: number; z: number }, action: Exclude<SlopeAction, { op: 'return' }>, now: number) {
     const ride = this.forRider(id);
-    if (ride && this.resolve(ride, now)) return false;
-    if (action.op === 'leave') return this.leave(id);
     if (action.op === 'steer') {
       if (!ride || ride.driver !== id || ride.startedAt === null) return false;
       const pace = action.pace ?? 0;
-      if (action.inputSeq !== undefined) {
-        if (action.inputSeq <= (ride.inputSeq ?? 0)) return false;
-        ride.inputSeq = action.inputSeq;
-      }
-      if (ride.direction === action.direction && ride.pace === pace) return action.inputSeq !== undefined;
-      steerRide(ride, action.direction, pace, now);
+      const strength = action.strength ?? 1;
+      if (action.inputSeq !== undefined && action.inputSeq <= (ride.inputSeq ?? 0)) return false;
+      // Ordered socket messages can arrive in the same tick. Preserve the
+      // spacing of recent key edges without letting a client rewind a run.
+      const at = Math.max(ride.steeredAt, now - SLOPE_INPUT_WINDOW_MS, Math.min(now, action.inputAt ?? now));
+      if (this.resolve(ride, at)) return false;
+      if (action.inputSeq !== undefined) ride.inputSeq = action.inputSeq;
+      if (ride.direction === action.direction && ride.pace === pace && (ride.strength ?? 1) === strength) return action.inputSeq !== undefined;
+      steerRide(ride, action.direction, pace, at, strength);
       return true;
     }
+    if (ride && this.resolve(ride, now)) return false;
+    if (action.op === 'leave') return this.leave(id);
     if (action.op === 'start') {
       if (!ride || ride.driver !== id || ride.startedAt !== null) return false;
       ride.startedAt = ride.steeredAt = now;

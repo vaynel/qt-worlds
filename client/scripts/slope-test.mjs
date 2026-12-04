@@ -1,5 +1,6 @@
 // Two real guests use the station, share a sled, and pick separate equipment for their next descent.
 import { SLOPE, SLOPE_SECONDS, ridePose, slopeCenter } from '../../server/dist/shared/slope.js';
+import { checkSlopeMotion } from './lib/slope-motion.mjs';
 import { check, currentStep, debug, desktop, dropDb, freshDb, join, launch, mobile, startServer, step, stopAll, summary, until, waitHttp } from './lib/harness.mjs';
 
 const port = Number(process.env.TEST_SERVER_PORT ?? 5185);
@@ -135,6 +136,36 @@ async function checkLocalSteering(page) {
   await sheet(page).getByRole('button', { name: '썰매', exact: true }).click();
   await sheet(page).getByRole('button', { name: '출발하기', exact: true }).click();
   await until(page, () => window.__WORLDS_TEST__.slope()?.startedAt);
+  // Four key edges inside one browser task: there is no render frame between them.
+  const { taps, typing } = await page.evaluate(() => {
+    const commands = [];
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"steer"')) commands.push(JSON.parse(data));
+      return send.call(this, data);
+    };
+    let typing;
+    try {
+      for (const code of ['ArrowLeft', 'ArrowRight']) {
+        for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowLeft', bubbles: true }));
+      const input = document.body.appendChild(document.createElement('input'));
+      input.focus();
+      const keyUp = new KeyboardEvent('keyup', { code: 'ArrowLeft', bubbles: true, cancelable: true });
+      input.dispatchEvent(keyUp);
+      typing = !keyUp.defaultPrevented;
+      input.remove();
+    } finally {
+      WebSocket.prototype.send = send;
+    }
+    return { taps: commands, typing };
+  });
+  check('two taps between frames reach the server in order', taps.slice(0, 4).map(m => m.direction).join(',') === '1,0,-1,0');
+  check('releasing a held turn in a text field clears it and preserves text input',
+    typing && taps.slice(4).map(m => m.direction).join(',') === '1,0');
+  const released = taps.at(-1)?.inputSeq ?? 0;
+  await until(page, seq => window.__WORLDS_TEST__.slope()?.inputSeq === seq, released);
   // Hold only steering messages. Both clocks, the server and the renderer keep running.
   const flush = await page.evaluateHandle(() => {
     const send = WebSocket.prototype.send;
@@ -162,10 +193,10 @@ async function checkLocalSteering(page) {
     await flush.evaluate(release => release());
     await flush.dispose();
   }
-  await until(page, () => {
+  await until(page, seq => {
     const state = window.__WORLDS_TEST__.slope();
-    return state?.inputSeq >= 2 && state.direction === 0;
-  }, undefined, 5000);
+    return state?.inputSeq >= seq + 2 && state.direction === 0;
+  }, released, 5000);
   check('the server acknowledges the latest release after a delayed turn', true);
 }
 
@@ -174,6 +205,7 @@ try {
   startServer(port, db, { SERVE_CLIENT: '1' });
   await waitHttp(base + 'health');
   browser = await launch();
+  await checkSlopeMotion(browser);
   const desktopContext = await browser.newContext({ ...desktop, viewport: { width: 800, height: 450 }, deviceScaleFactor: .75 });
   const phoneContext = await browser.newContext({ ...mobile, deviceScaleFactor: 1 });
   const a = await desktopContext.newPage(), b = await phoneContext.newPage();

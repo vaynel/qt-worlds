@@ -1,13 +1,15 @@
 /** Southeast snow run. The station, terrain and server use the same course. */
 export const SLOPE = { start: { x: 24, z: 36 }, end: { x: 24, z: 216 }, reach: 6, width: 7, bend: 16 } as const;
 export const SLOPE_SECONDS = { sled: 32, skis: 26, board: 29 } as const;
+export const SLOPE_INPUT_WINDOW_MS = 120;
 export type SlopeGear = keyof typeof SLOPE_SECONDS;
 export type RideGear = SlopeGear | 'passenger';
 export type Direction = -1 | 0 | 1;
+export type TurnStrength = .25 | .5 | 1;
 export type SlopeAction =
   | { op: 'equip'; gear: SlopeGear }
   | { op: 'join'; driver: string }
-  | { op: 'steer'; direction: Direction; pace?: Direction; inputSeq?: number }
+  | { op: 'steer'; direction: Direction; pace?: Direction; strength?: TurnStrength; inputSeq?: number; inputAt?: number }
   | { op: 'start' | 'leave' | 'return' };
 
 export interface SlopeRide {
@@ -18,6 +20,7 @@ export interface SlopeRide {
   startedAt: number | null;
   offset: number;
   direction: Direction;
+  strength?: TurnStrength;
   steeredAt: number;
   /** Progress at the last input change, in milliseconds of neutral-speed travel. */
   elapsedMs?: number;
@@ -42,8 +45,13 @@ export function parseSlopeAction(m: Record<string, unknown>): SlopeAction | null
     case 'join': return typeof m.driver === 'string' && m.driver.length > 0 && m.driver.length <= 64 ? { op: m.op, driver: m.driver } : null;
     case 'steer':
       if (!isDirection(m.direction) || (m.pace !== undefined && !isDirection(m.pace))) return null;
+      if (m.strength !== undefined && m.strength !== .25 && m.strength !== .5 && m.strength !== 1) return null;
+      if (m.inputAt !== undefined && (typeof m.inputAt !== 'number' || !Number.isFinite(m.inputAt))) return null;
       if (m.inputSeq !== undefined && (typeof m.inputSeq !== 'number' || !Number.isSafeInteger(m.inputSeq) || m.inputSeq <= 0)) return null;
-      return { op: m.op, direction: m.direction, pace: m.pace ?? 0, ...(m.inputSeq === undefined ? {} : { inputSeq: m.inputSeq }) };
+      return { op: m.op, direction: m.direction, pace: m.pace ?? 0,
+        ...(m.strength === undefined ? {} : { strength: m.strength }),
+        ...(m.inputAt === undefined ? {} : { inputAt: m.inputAt }),
+        ...(m.inputSeq === undefined ? {} : { inputSeq: m.inputSeq }) };
     case 'start': case 'leave': case 'return': return { op: m.op };
     default: return null;
   }
@@ -86,7 +94,7 @@ export function rideFinishAt(ride: SlopeRide) {
 const RUN_LENGTH = SLOPE.end.z - SLOPE.start.z;
 // Heading is stored as tan(yaw). Turn response is per second, so braking or
 // reaching the fast runout doesn't change how long a small adjustment takes.
-const TURN_RATE = 1.6;
+const TURN_RATE = 1.16;
 const COUNTERSTEER_RATE = 3.8;
 const MAX_TANGENT = .95;
 
@@ -115,21 +123,24 @@ export function ridePath(ride: SlopeRide, now: number) {
   };
   const dir = ride.direction;
   if (dir !== 0) {
-    if (tangent * dir < 0) carve(Math.min(remaining, Math.abs(tangent) / COUNTERSTEER_RATE), dir * COUNTERSTEER_RATE);
-    const toLimit = Math.abs(dir * MAX_TANGENT - tangent) / TURN_RATE;
-    carve(Math.min(remaining, toLimit), dir * TURN_RATE);
+    const turn = TURN_RATE * (ride.strength ?? 1);
+    const counter = COUNTERSTEER_RATE * (ride.strength ?? 1);
+    if (tangent * dir < 0) carve(Math.min(remaining, Math.abs(tangent) / counter), dir * counter);
+    const toLimit = Math.abs(dir * MAX_TANGENT - tangent) / turn;
+    carve(Math.min(remaining, toLimit), dir * turn);
   }
   carve(remaining, 0);
   return { x, z, tangent, elapsedMs, finished: t >= 1, offCourse: Math.abs(x - slopeCenter(z)) > SLOPE.width };
 }
 
-export function steerRide(ride: SlopeRide, direction: Direction, pace: Direction, now: number) {
+export function steerRide(ride: SlopeRide, direction: Direction, pace: Direction, now: number, strength: TurnStrength = 1) {
   const path = ridePath(ride, now);
   ride.offset = path.x - SLOPE.start.x;
   ride.elapsedMs = path.elapsedMs;
   ride.tangent = path.tangent;
   ride.steeredAt = now;
   ride.direction = direction;
+  ride.strength = strength;
   ride.pace = pace;
 }
 

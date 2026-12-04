@@ -57,6 +57,7 @@ export class Input {
     private readonly stickBase: HTMLElement,
     private readonly stickKnob: HTMLElement,
     private readonly onReset: () => void,
+    private readonly onMoveChange: (eventTime: number) => void,
   ) {
     this.isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
@@ -84,12 +85,13 @@ export class Input {
   }
 
   private onKey(e: KeyboardEvent, down: boolean) {
-    // Leave typing alone (chat input arrives in M2).
     const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     const action = KEY_BINDINGS[e.code];
-    if (!action) return;
-    e.preventDefault();
+    // A sheet can gain focus between keydown and keyup. Release a gameplay
+    // key there too, without consuming the field's own keyboard events.
+    if (!action || (typing && (down || !this.held.has(action)))) return;
+    if (!typing) e.preventDefault();
     if (down) {
       // A key still held after a ride reset must be released before it moves the walker.
       if (e.repeat) return;
@@ -98,6 +100,7 @@ export class Input {
     } else {
       this.held.delete(action);
     }
+    if (action !== 'run') this.onMoveChange(e.timeStamp);
   }
 
   private onSurfaceDown(e: PointerEvent) {
@@ -143,12 +146,14 @@ export class Input {
       /* ignore */
     }
     this.updateStick(e.clientX, e.clientY);
+    this.onMoveChange(e.timeStamp);
   }
 
   private onPointerMove(e: PointerEvent) {
     if (e.pointerId === this.stickPointer) {
       e.preventDefault();
       this.updateStick(e.clientX, e.clientY);
+      this.onMoveChange(e.timeStamp);
       return;
     }
     if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -177,6 +182,7 @@ export class Input {
       this.stick.y = 0;
       this.stickKnob.style.transform = 'translate(-50%, -50%)';
       this.stickBase.classList.remove('active');
+      this.onMoveChange(e.timeStamp);
     }
     if (this.pinch && (e.pointerId === this.pinch.a || e.pointerId === this.pinch.b)) {
       const remaining = e.pointerId === this.pinch.a ? this.pinch.b : this.pinch.a;

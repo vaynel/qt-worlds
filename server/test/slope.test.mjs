@@ -72,6 +72,27 @@ test('an older turn cannot overwrite the latest release', () => {
   assert.equal(ridePose(ride, 500).yaw, 0);
 });
 
+test('short taps keep their duration when both key edges arrive together', () => {
+  const runs = new SlopeRuns();
+  const act = (id, action, now) => runs.act(id, id, SLOPE.start, action, now);
+  for (const [id, hold] of [['short', 35], ['longer', 90]]) {
+    act(id, { op: 'equip', gear: 'skis' }, 0);
+    act(id, { op: 'start' }, 0);
+    assert.ok(act(id, { op: 'steer', direction: 1, inputSeq: 1, inputAt: 300 - hold }, 300));
+    assert.ok(act(id, { op: 'steer', direction: 0, inputSeq: 2, inputAt: 300 }, 300));
+  }
+  const short = ridePose(runs.forRider('short'), 500), longer = ridePose(runs.forRider('longer'), 500);
+  assert.ok(short.yaw > 0 && longer.yaw > short.yaw * 2);
+  assert.ok(short.x > SLOPE.start.x && longer.x > short.x);
+
+  act('fine', { op: 'equip', gear: 'skis' }, 0);
+  act('fine', { op: 'start' }, 0);
+  act('fine', { op: 'steer', direction: 1 }, 100);
+  act('fine', { op: 'steer', direction: 0 }, 250);
+  const degrees = ridePose(runs.forRider('fine'), 500).yaw * 180 / Math.PI;
+  assert.ok(degrees > 7 && degrees < 12, 'a 150ms keypress makes a small correction: ' + degrees.toFixed(1) + ' degrees');
+});
+
 test('the flag line itself is safe, and a delayed tick catches a missed bend before the runout', () => {
   const runs = new SlopeRuns();
   runs.act('a', 'a', SLOPE.start, { op: 'equip', gear: 'skis' }, 0);

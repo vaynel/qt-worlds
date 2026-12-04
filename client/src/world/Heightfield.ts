@@ -17,7 +17,17 @@ export function snowTrailDistance(x: number, z: number): number {
   return slopeDistance(x, z);
 }
 
+// Keep nearby immutable grid vertices for repeated camera, collision and mesh samples.
+// Coordinates tag the slots, so negative coordinates and distant teleports can reuse them.
+const GRID_CACHE_SIDE = 64;
+const GRID_CACHE_SIZE = GRID_CACHE_SIDE * GRID_CACHE_SIDE;
+const PATH_EDGE = 5.5;
+
 interface PathSegment {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
   ax: number;
   az: number;
   bx: number;
@@ -78,6 +88,9 @@ export class Heightfield {
   private readonly tint: NoiseFunction2D;
   readonly forest: NoiseFunction2D;
   private readonly paths: PathSegment[];
+  private readonly gridX = new Int32Array(GRID_CACHE_SIZE);
+  private readonly gridZ = new Int32Array(GRID_CACHE_SIZE);
+  private readonly gridY = new Float64Array(GRID_CACHE_SIZE).fill(NaN);
   private readonly tmpColor = new THREE.Color();
 
   constructor(seed: number) {
@@ -92,6 +105,8 @@ export class Heightfield {
       const dx = l.x - PLAZA.x;
       const dz = l.z - PLAZA.z;
       return {
+        minX: Math.min(PLAZA.x, l.x) - PATH_EDGE, maxX: Math.max(PLAZA.x, l.x) + PATH_EDGE,
+        minZ: Math.min(PLAZA.z, l.z) - PATH_EDGE, maxZ: Math.max(PLAZA.z, l.z) + PATH_EDGE,
         ax: PLAZA.x,
         az: PLAZA.z,
         bx: l.x,
@@ -126,6 +141,7 @@ export class Heightfield {
     out.weight = 0;
     out.height = 0;
     for (const p of this.paths) {
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
       const t = Math.min(
         1,
         Math.max(0, ((x - p.ax) * (p.bx - p.ax) + (z - p.az) * (p.bz - p.az)) / p.lenSq),
@@ -133,7 +149,7 @@ export class Heightfield {
       const px = p.ax + (p.bx - p.ax) * t;
       const pz = p.az + (p.bz - p.az) * t;
       const d = Math.hypot(x - px, z - pz);
-      const w = 1 - smoothstep(1.6, 5.5, d);
+      const w = 1 - smoothstep(1.6, PATH_EDGE, d);
       if (w > out.weight) {
         out.weight = w;
         out.height = p.ah + (p.bh - p.ah) * smoothstep(0, 1, t);
@@ -147,7 +163,7 @@ export class Heightfield {
   pathInfo(x: number, z: number, out: { weight: number; height: number }): void {
     this.landmarkPath(x, z, out);
     const d = approachDistance(x, z, this.approachTmp);
-    const weight = 1 - smoothstep(1.6, 5.5, d);
+    const weight = 1 - smoothstep(1.6, PATH_EDGE, d);
     if (weight > out.weight) {
       out.weight = weight;
       out.height = this.approachTmp.height;
@@ -181,6 +197,8 @@ export class Heightfield {
 
     // Landmarks: flatten to their authored height.
     for (const l of LANDMARKS) {
+      const range = l.radius + l.falloff;
+      if (Math.abs(x - l.x) >= range || Math.abs(z - l.z) >= range) continue;
       const d = Math.hypot(x - l.x, z - l.z);
       const t = 1 - smoothstep(l.radius, l.radius + l.falloff, d);
       if (t > 0) {
@@ -197,11 +215,24 @@ export class Heightfield {
     }
     // 성탄 이야기 places (nativityLayout.ts): flat all year, so the season never rebuilds terrain.
     for (const s of NAT_SITES) {
+      const range = s.radius + s.falloff;
+      if (Math.abs(x - s.x) >= range || Math.abs(z - s.z) >= range) continue;
       const d = Math.hypot(x - s.x, z - s.z);
       const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
       if (t > 0) h += (s.height - h) * t;
     }
     return h;
+  }
+
+  gridHeight(ix: number, iz: number): number {
+    const mask = GRID_CACHE_SIDE - 1;
+    const i = (ix & mask) + (iz & mask) * GRID_CACHE_SIDE;
+    if (this.gridX[i] === ix && this.gridZ[i] === iz && !Number.isNaN(this.gridY[i])) return this.gridY[i];
+    this.gridX[i] = ix;
+    this.gridZ[i] = iz;
+    const height = this.rawHeight(ix * CELL_SIZE, iz * CELL_SIZE);
+    this.gridY[i] = height;
+    return height;
   }
 
   /** Height of the rendered (triangulated) surface at any point. */
@@ -212,17 +243,13 @@ export class Heightfield {
     const iz = Math.floor(gz);
     const fx = gx - ix;
     const fz = gz - iz;
-    const x0 = ix * CELL_SIZE;
-    const z0 = iz * CELL_SIZE;
-    const x1 = x0 + CELL_SIZE;
-    const z1 = z0 + CELL_SIZE;
-    const ha = this.rawHeight(x0, z0);
-    const hc = this.rawHeight(x1, z1);
+    const ha = this.gridHeight(ix, iz);
+    const hc = this.gridHeight(ix + 1, iz + 1);
     if (fx >= fz) {
-      const hb = this.rawHeight(x1, z0);
+      const hb = this.gridHeight(ix + 1, iz);
       return ha + (hb - ha) * fx + (hc - hb) * fz;
     }
-    const hd = this.rawHeight(x0, z1);
+    const hd = this.gridHeight(ix, iz + 1);
     return ha + (hd - ha) * fz + (hc - hd) * fx;
   }
 

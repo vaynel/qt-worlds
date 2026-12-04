@@ -1,4 +1,4 @@
-import { SLOPE, dismountPose, ridePose, slopeSeat, steerRide, type Direction, type SlopeAction, type SlopeEnd, type SlopeGear, type SlopeRide } from '../../../shared/protocol';
+import { SLOPE, SLOPE_INPUT_WINDOW_MS, dismountPose, ridePose, slopeSeat, steerRide, type Direction, type SlopeAction, type SlopeEnd, type SlopeGear, type SlopeRide, type TurnStrength } from '../../../shared/protocol';
 import { SlopeRuns } from '../../../shared/slopeRuns';
 import type { PlayerController } from '../entities/PlayerController';
 import type { NetClient } from '../net/NetClient';
@@ -8,7 +8,7 @@ import { button, el, Modal } from '../ui/dom';
 import '../ui/WinterSlope.css';
 
 const equipment = { sled: '썰매', skis: '스키', board: '스노보드' } as const;
-const axis = (value: number): Direction => value > .2 ? 1 : value < -.2 ? -1 : 0;
+const axis = (value: number): Direction => value > .12 ? 1 : value < -.12 ? -1 : 0;
 
 export class WinterSlope {
   private readonly modal = new Modal('slope-overlay', '겨울 슬로프');
@@ -21,8 +21,9 @@ export class WinterSlope {
   private clockOffset = 0;
   private direction: Direction = 0;
   private pace: Direction = 0;
+  private strength: TurnStrength = 1;
   private predicted: (SlopeRide & { inputSeq: number }) | null = null;
-  private correction: { x: number; z: number; yaw: number; at: number } | null = null;
+  private readonly corrections = new Map<string, { x: number; z: number; yaw: number; at: number; duration: number }>();
 
   constructor(private readonly player: PlayerController, private readonly rig: CameraRig, private readonly net: NetClient | null,
     private readonly onReturn: () => void) {
@@ -40,22 +41,44 @@ export class WinterSlope {
 
   private receive(rides: SlopeRide[], now: number, ends: SlopeEnd[] = []) {
     const previous = this.mine;
-    const before = previous && this.predicted ? this.displayedSeat(previous, performance.now() + this.clockOffset) : null;
-    this.clockOffset = now - performance.now();
+    const received = performance.now();
+    // During a descent the monotonic browser clock drives all seats. A late
+    // packet, even for an unrelated sled, must never wind their clocks back.
+    if (!this.rides.some(r => r.startedAt !== null)) {
+      const offset = now - received;
+      this.clockOffset = this.rides.length ? Math.max(this.clockOffset, offset) : offset;
+    }
+    const sampleAt = received + this.clockOffset;
+    for (const ride of rides) {
+      const old = this.riders.get(ride.driver);
+      if (!old || old.startedAt === null || old.startedAt !== ride.startedAt) {
+        this.corrections.delete(ride.driver);
+        continue;
+      }
+      const pending = ride.driver === this.me && this.predicted;
+      if (pending && (ride.inputSeq ?? 0) < pending.inputSeq) continue;
+      if (!pending && old.steeredAt === ride.steeredAt && old.direction === ride.direction &&
+        old.pace === ride.pace && old.inputSeq === ride.inputSeq && old.strength === ride.strength) continue;
+      const before = this.displayedSeat(old, sampleAt);
+      if (pending) this.predicted = null;
+      const after = ridePose(ride, sampleAt);
+      const x = before.x - after.x, z = before.z - after.z, yaw = before.yaw - after.yaw;
+      // Larger discrepancies take longer to settle. Even under braking the
+      // forward component of the correction stays slower than the descent.
+      const duration = Math.max(160, 1000 * Math.max(0, z), 300 * Math.hypot(x, z), 400 * Math.abs(yaw));
+      this.corrections.set(ride.driver, { x, z, yaw, at: sampleAt, duration });
+    }
     this.rides = rides;
     this.riders.clear();
     for (const ride of rides) {
       this.riders.set(ride.driver, ride);
       if (ride.passenger) this.riders.set(ride.passenger, ride);
     }
-    const mine = this.mine;
-    if (!mine || mine.driver !== this.me || mine.startedAt !== previous?.startedAt) {
-      this.predicted = this.correction = null;
-    } else if (this.predicted && before && (mine.inputSeq ?? 0) >= this.predicted.inputSeq) {
-      const anchor = ridePose(mine, now);
-      this.correction = { x: before.x - anchor.x, z: before.z - anchor.z, yaw: before.yaw - anchor.yaw, at: now };
-      this.predicted = null;
+    for (const id of this.corrections.keys()) {
+      if (!this.riders.has(id)) this.corrections.delete(id);
     }
+    const mine = this.mine;
+    if (!mine || mine.driver !== this.me || mine.startedAt !== previous?.startedAt) this.predicted = null;
     if (!mine && previous) {
       const end = ends.find(e => e.ride.driver === this.me || e.ride.passenger === this.me);
       const passenger = previous.passenger === this.me;
@@ -65,6 +88,7 @@ export class WinterSlope {
       this.player.avatar.setRideGear(undefined);
       this.direction = 0;
       this.pace = 0;
+      this.strength = 1;
       if (end?.reason === 'offCourse') {
         this.rig.snap(this.player.position);
         this.net?.sendState({ ...SLOPE.start, y: this.player.position.y, yaw: last.yaw, speed: 0 });
@@ -153,14 +177,15 @@ export class WinterSlope {
   private displayedSeat(ride: SlopeRide, now: number, rear = false) {
     const local = ride.driver === this.me;
     const displayed = local ? this.predicted ?? ride : ride;
-    const correction = local && this.correction;
+    const correction = this.corrections.get(ride.driver);
     if (correction) {
-      const weight = 1 - Math.max(0, now - correction.at) / 120;
-      if (weight > 0) {
+      const t = Math.max(0, now - correction.at) / correction.duration;
+      if (t < 1) {
+        const weight = (1 - t) * (1 - t) * (1 + 2 * t);
         const center = ridePose(displayed, now);
         return slopeSeat(center.x + weight * correction.x, center.z + weight * correction.z, center.yaw + weight * correction.yaw, rear);
       }
-      this.correction = null;
+      this.corrections.delete(ride.driver);
     }
     return ridePose(displayed, now, rear);
   }
@@ -172,24 +197,40 @@ export class WinterSlope {
     return { ...this.displayedSeat(ride, this.frameTime, rear), gear: rear ? 'passenger' as const : ride.gear };
   }
 
-  private steer(direction: Direction, pace: Direction) {
-    if (this.direction === direction && this.pace === pace) return;
+  private steer(direction: Direction, pace: Direction, strength: TurnStrength, eventTime: number) {
+    if (this.direction === direction && this.pace === pace && this.strength === strength) return;
     this.direction = direction;
     this.pace = pace;
+    this.strength = strength;
     const mine = this.mine;
-    if (this.net && mine?.driver === this.me && mine.startedAt !== null && mine.inputSeq !== undefined) {
+    if (!mine || mine.driver !== this.me || mine.startedAt === null) return;
+    const localNow = performance.now();
+    const inputAt = Math.max(mine.steeredAt, this.clockOffset + Math.max(localNow - SLOPE_INPUT_WINDOW_MS, Math.min(localNow, eventTime)));
+    if (this.net && mine.inputSeq !== undefined) {
       // Keep the latest local path across coalesced server snapshots. Both seats
       // on this screen sample it until the server acknowledges that input.
       const predicted = this.predicted ?? { ...mine, inputSeq: mine.inputSeq };
       const inputSeq = predicted.inputSeq + 1;
-      steerRide(predicted, direction, pace, performance.now() + this.clockOffset);
+      steerRide(predicted, direction, pace, Math.max(inputAt, predicted.steeredAt), strength);
       predicted.inputSeq = inputSeq;
       this.predicted = predicted;
-      this.send({ op: 'steer', direction, pace, inputSeq });
-    } else this.send({ op: 'steer', direction, pace });
+      this.send({ op: 'steer', direction, pace, strength, inputSeq, inputAt });
+    } else this.send({ op: 'steer', direction, pace, strength, inputAt });
   }
 
-  releaseControls() { this.steer(0, 0); }
+  releaseControls() { this.steer(0, 0, 1, performance.now()); }
+
+  applyControls(move: MoveIntent, eventTime = performance.now()) {
+    const mine = this.mine;
+    if (!mine || mine.driver !== this.me || mine.startedAt === null) return;
+    const screenRight = Math.cos(this.rig.yaw) < 0 ? -1 : 1;
+    const direction = axis(move.x * screenRight);
+    const amount = Math.abs(move.x);
+    // Full diagonal keyboard input is 1/√2. Shallow thumb deflections
+    // carve more gently without sacrificing keyboard countersteering.
+    const strength: TurnStrength = !direction || amount >= .7 ? 1 : amount >= .4 ? .5 : .25;
+    this.steer(direction, axis(move.y), strength, eventTime);
+  }
 
   update(dt: number, elapsed: number, move: MoveIntent): boolean {
     if (this.net && !this.net.online && this.rides.length) this.receive([], performance.now() + this.clockOffset);
@@ -202,11 +243,7 @@ export class WinterSlope {
       this.receive([], now, ends);
       return true;
     }
-    if (!passenger && ride.startedAt !== null) {
-      // The piste runs along Z. Orbiting to the other side reverses screen-right's X component.
-      const screenRight = Math.cos(this.rig.yaw) < 0 ? -1 : 1;
-      this.steer(axis(move.x * screenRight), axis(move.y));
-    }
+    this.applyControls(move);
     if (!this.mine) return true;
     const pose = this.displayedSeat(this.mine, now, passenger);
     this.player.rideAt(pose.x, pose.z, pose.yaw, passenger ? 'passenger' : ride.gear, dt, elapsed);

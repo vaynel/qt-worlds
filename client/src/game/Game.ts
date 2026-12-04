@@ -293,6 +293,9 @@ export class Game {
       document.getElementById('stick-base')!,
       document.getElementById('stick-knob')!,
       () => this.slope.releaseControls(),
+      eventTime => {
+        if (this.slope.mine && !this.movementBlocked) this.slope.applyControls(this.input.readMove(this.move), eventTime);
+      },
     );
     this.hud.setTouch(this.input.isTouch);
 
@@ -1514,6 +1517,10 @@ export class Game {
     this.renderer.setAnimationLoop(this.tick);
   }
 
+  private get movementBlocked() {
+    return this.chat.focused || Modal.anyOpen || this.inCloset || this.transitioning;
+  }
+
   private readonly tick = () => {
     this.timer.update();
     const dt = Math.min(Math.max(this.timer.getDelta(), 0), 0.1);
@@ -1522,7 +1529,7 @@ export class Game {
 
     // 1. Input
     this.input.readMove(this.move);
-    if (this.chat.focused || Modal.anyOpen || this.inCloset || this.transitioning) {
+    if (this.movementBlocked) {
       this.move.x = 0;
       this.move.y = 0;
     }
