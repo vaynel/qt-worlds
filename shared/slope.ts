@@ -1,6 +1,6 @@
 /** Southeast snow run. The station, terrain and server use the same course. */
 export const SLOPE = { start: { x: 24, z: 36 }, end: { x: 24, z: 216 }, reach: 6, width: 7, bend: 16 } as const;
-export const SLOPE_SECONDS = { sled: 28.8, skis: 23.4, board: 26.1 } as const;
+export const SLOPE_SECONDS = { sled: 9.6, skis: 7.8, board: 8.7 } as const;
 export const SLOPE_INPUT_WINDOW_MS = 120;
 export type SlopeGear = keyof typeof SLOPE_SECONDS;
 export type RideGear = SlopeGear | 'passenger';

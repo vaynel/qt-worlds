@@ -62,7 +62,9 @@ export class SlopeRuns {
     // past several bends, and a straight line can leave and re-enter the piste.
     let at = this.checkedAt.get(ride) ?? ride.startedAt;
     while (at < until) {
-      at = Math.min(at + 50, until);
+      // At full boost skis can cover over two metres in 50 ms. Keep each
+      // boundary check within about 0.8 m even at the fastest part of the run.
+      at = Math.min(at + 1000 / 60, until);
       if (ridePath(ride, at).offCourse) {
         this.ended.push({ ride, at, reason: 'offCourse' });
         this.rides.delete(ride.driver);
