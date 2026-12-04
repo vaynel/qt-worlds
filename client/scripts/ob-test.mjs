@@ -322,15 +322,17 @@ try {
 
   step('tip lantern');
   {
-    // One public lantern from an account.
-    const ctxL = await browser.newContext(desktop);
-    const La = await ctxL.newPage();
-    await loginEnter(La, 'ob-lamp', '등불지기', `${Q}&noguide=1`);
-    const day = P.seoulDate();
-    await La.evaluate(async (d) => {
-      const m = await (await fetch('/api/wordbook/meditations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: d, place: '골방', meditation: '등불 하나 밝혀요', feeling: '감사', application: '' }) })).json();
-      await fetch('/api/lanterns', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ meditationId: m.id, visibility: 'public' }) });
-    }, day);
+    // Only the receiving guest needs a renderer to see the lantern and its tip.
+    const ctxL = await browser.newContext();
+    const api = ctxL.request;
+    const headers = { origin: new URL(BASE).origin };
+    await api.get(BASE + 'api/auth/google/start?remember=1&hint=ob-lamp', { failOnStatusCode: true });
+    await api.post(BASE + 'api/me/nickname', { headers, failOnStatusCode: true, data: { nickname: '등불지기', agree: true } });
+    const saved = await api.post(BASE + 'api/wordbook/meditations', { headers, failOnStatusCode: true, data: {
+      date: P.seoulDate(), place: '골방', meditation: '등불 하나 밝혀요', feeling: '감사', application: '',
+    } });
+    const meditation = await saved.json();
+    await api.post(BASE + 'api/lanterns', { headers, failOnStatusCode: true, data: { meditationId: meditation.id, visibility: 'public' } });
     await ctxL.close();
   }
   await until(Ph, () => window.__WORLDS_DEBUG__.m4.lanterns.length > 0, null, 15000);
@@ -391,6 +393,8 @@ try {
   check('then "🏮 등불로 나누면 다른 사람이 함께 기도해요" points at 말씀', T.ok && T.text.includes('등불로 나누면'), JSON.stringify(T));
   await A.click('#coach-tip', { force: true });
 
+  await ctxA.close();
+
   step('once per device');
   await guestEnter(Ph, '손님');
   await sleep(4000);
@@ -449,6 +453,8 @@ try {
     await until(Ph, () => window.__WORLDS_DEBUG__.m3.modal === null);
   }
 
+  await ctxP.close();
+
   // Tablets are tablets from the start (the app decides from the screen size): fresh guests.
   for (const [name, w, h] of [
     ['tablet', 1024, 768],
@@ -472,8 +478,6 @@ try {
   }
 
   check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
-  await ctxP.close();
-  await ctxA.close();
 } catch (err) {
   check(`no exception (step: ${currentStep()})`, false, String(err?.stack ?? err).slice(0, 600));
 } finally {
