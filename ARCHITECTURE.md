@@ -166,8 +166,10 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   Legal pages and the admin dashboard use the same-origin script policy.
 - **Winter slope:** `?at=slope` opens at the head of the southeast snow run. The station offers a sled, skis
   and a snowboard. A second visitor can take the back of a waiting sled. `Room` processes boarding and steering,
-  and publishes a shared departure time. `shared/slope.ts` defines the curved course and computes each rider's
-  position. The client also uses this course to shape the terrain and display the ride.
+  and publishes the shared ride state. The 180 m run bends south from the station. Riders steer between blue
+  lines and paired flags. Crossing either edge returns everyone on that ride to the start.
+  `shared/slope.ts` defines the centreline, half-width, ground height and rider positions. The terrain, tree
+  clearings, markings and flags follow that geometry through the finish line and runout.
 - **운영 통계 (`/admin`):** admins only (`WORLDS_ADMIN_EMAILS`, verified email); the page, its files and
   `/api/admin/stats*` are a plain `private, no-store` 404 for everyone else. Responses are aggregates only (never text,
   names, emails, ids or per-user rows; the st suite deep-scans them). New activity counters go through

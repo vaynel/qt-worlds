@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SLOPE, slopeCenter, type SlopeGear } from '../../../shared/protocol';
 import type { Heightfield } from './Heightfield';
+import { CELL_SIZE } from './config';
 import { UI_FONT } from './labels';
 
 const TIMBER = 0x976447, RUST = 0xb65235, PINE = 0x32695d, CREAM = 0xffeac3;
@@ -88,15 +89,49 @@ function sign(text: string, width: number) {
   return new THREE.Mesh(new THREE.PlaneGeometry(width, width * 144 / 512), material);
 }
 
+/** Dye follows the same cross-section the server tests for a course exit. */
+function courseMarkings(field: Heightfield) {
+  const xyz: number[] = [], indices: number[] = [];
+  const { start, end, width } = SLOPE;
+  const length = end.z - start.z;
+  const rows = Math.ceil(length / CELL_SIZE);
+  const row = (left: number, right: number, z: number, connect: boolean) => {
+    const i = xyz.length / 3;
+    for (const x of [left, right]) xyz.push(x, field.surfaceHeight(x, z) + .025, z);
+    if (connect) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
+  };
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= rows; i++) {
+      const z = start.z + length * i / rows;
+      const edge = slopeCenter(z) + side * width;
+      row(edge - .12, edge + .12, z, i > 0);
+    }
+  }
+  // A single crossing on the snow marks the entrance to the flat runout.
+  const finish = slopeCenter(end.z);
+  row(finish - width, finish + width, end.z - .14, false);
+  row(finish - width, finish + width, end.z + .14, true);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: 0x547e89, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  mesh.name = 'slope-boundaries';
+  return mesh;
+}
+
 export class SnowTrail {
   readonly group = new THREE.Group();
   private readonly signs: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly fixtures: THREE.BufferGeometry;
+  private readonly markings: ReturnType<typeof courseMarkings>;
 
   constructor(field: Heightfield) {
     this.group.name = '겨울 슬로프';
     const p = new Parts();
     const { start, end } = SLOPE;
+    this.markings = courseMarkings(field);
+    this.group.add(this.markings);
     // An open-sided timber shelter and striped pennants mark the crest from the plaza.
     const roofX = start.x + 5, roofZ = start.z - 1, y = field.surfaceHeight(roofX, roofZ);
     for (const dx of [-1.35, 1.35]) for (const dz of [-.85, .85])
@@ -126,10 +161,11 @@ export class SnowTrail {
     postSign('겨울 슬로프', start.x - 4.6, start.z - 1.7, Math.PI, 3.3);
     postSign('출발대로', end.x + 5.6, end.z + 1.8, Math.PI, 2.65);
 
-    for (let i = 0; i <= 8; i++) {
-      const z = start.z + i * 6;
+    const gateCount = Math.ceil((end.z - start.z) / 9);
+    for (let i = 0; i <= gateCount; i++) {
+      const z = start.z + (end.z - start.z) * i / gateCount;
       for (const side of [-1,1]) {
-        const x = slopeCenter(z) + side * 6.8;
+        const x = slopeCenter(z) + side * SLOPE.width;
         const ground = field.surfaceHeight(x, z);
         p.box(x, ground + .72, z, .095, 1.44, .095, TIMBER);
         p.box(x + side * .29, ground + 1.21, z, .54, .35, .055, i % 2 ? PINE : RUST);
@@ -141,6 +177,8 @@ export class SnowTrail {
   }
   dispose() {
     this.fixtures.dispose();
+    this.markings.geometry.dispose();
+    this.markings.material.dispose();
     for (const mesh of this.signs) {
       mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
     }

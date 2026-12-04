@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   type ClientMessage,
   type SlopeAction,
+  type SlopeEnd,
   type SlopeRide,
   type ErrorCode,
   type PlayerInfo,
@@ -50,7 +51,7 @@ export interface Welcome {
 }
 
 export interface NetHandlers {
-  slopeState(rides: SlopeRide[], now: number): void;
+  slopeState(rides: SlopeRide[], now: number, ends: SlopeEnd[]): void;
   welcome(w: Welcome): void;
   join(p: PlayerInfo): void;
   leave(id: string): void;
@@ -181,7 +182,7 @@ export class NetClient {
     }
     switch (msg.t) {
       case 'slopeState':
-        this.handlers.slopeState?.(msg.rides, msg.now);
+        this.handlers.slopeState?.(msg.rides, msg.now, msg.ends ?? []);
         break;
       case 'join':
         this.handlers.join?.(msg.player);

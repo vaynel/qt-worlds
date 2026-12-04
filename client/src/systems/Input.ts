@@ -91,6 +91,8 @@ export class Input {
     if (!action) return;
     e.preventDefault();
     if (down) {
+      // A key still held after a ride reset must be released before it moves the walker.
+      if (e.repeat) return;
       this.held.add(action);
       if (action !== 'run') this.hasMoved = true;
     } else {

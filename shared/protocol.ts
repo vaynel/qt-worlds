@@ -1,4 +1,4 @@
-import { parseSlopeAction, type SlopeAction, type RideGear, type SlopeRide } from './slope.js';
+import { parseSlopeAction, type SlopeAction, type RideGear, type SlopeRide, type SlopeEnd } from './slope.js';
 export * from './slope.js';
 /**
  * Wire protocol shared by client and server (JSON over WebSocket).
@@ -497,7 +497,7 @@ export interface WeatherState {
 }
 
 export type ServerMessage =
-  | { t: 'slopeState'; rides: SlopeRide[]; now: number }
+  | { t: 'slopeState'; rides: SlopeRide[]; now: number; ends?: SlopeEnd[] }
   | {
       t: 'welcome';
       id: string;

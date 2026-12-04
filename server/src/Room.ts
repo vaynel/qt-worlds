@@ -1,5 +1,5 @@
 import { SlopeRuns } from '../../shared/slopeRuns.js';
-import { SLOPE, ridePose, slopeHeight, type RideGear } from '../../shared/protocol.js';
+import { SLOPE, dismountPose, ridePose, slopeHeight, type RideGear, type SlopeEnd } from '../../shared/protocol.js';
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
@@ -64,6 +64,7 @@ interface Client {
   /** What `seat` indexes (meaningful only while seat >= 0). */
   seatKind: SeatKind;
   rideGear?: RideGear;
+  awaitingSlopeReturn?: boolean;
   buckets: { state: TokenBucket; chat: TokenBucket; seat: TokenBucket; voice: TokenBucket; signal: TokenBucket; voiceState: TokenBucket; emote: TokenBucket };
   /** Voice room this connection is in (group id, CAMPFIRE_VOICE_ROOM = the campfire), or null. */
   voiceGroup: number | null;
@@ -280,32 +281,49 @@ export class Room implements RoomEvents, ShopEvents {
     if (client.strikes > STRIKE_LIMIT) client.ws.close(1008, 'too many bad messages');
   }
 
-  private sendSlopeState(client?: Client) {
-    const msg: ServerMessage = { t: 'slopeState', rides: [...this.slopes.rides.values()], now: Date.now() };
+  private sendSlopeState(client?: Client, ends?: SlopeEnd[]) {
+    const msg: ServerMessage = { t: 'slopeState', rides: [...this.slopes.rides.values()], now: Date.now(), ...(ends?.length ? { ends } : {}) };
     if (client) this.send(client, msg);
     else this.broadcast(msg);
   }
 
-  private advanceSlopes() {
-    if (!this.slopes.rides.size) return;
-    const now = Date.now();
+  private advanceSlopes(now = Date.now()) {
+    const ends = this.slopes.advance(now);
+    for (const end of ends) {
+      for (const id of [end.ride.driver, end.ride.passenger]) {
+        const c = id && this.clients.get(id);
+        if (!c) continue;
+        c.state = dismountPose(end, id === end.ride.passenger);
+        c.lastStateAt = now;
+        c.rideGear = undefined;
+        c.awaitingSlopeReturn = end.reason === 'offCourse';
+      }
+    }
     for (const ride of this.slopes.rides.values()) {
       for (const id of [ride.driver, ride.passenger]) {
         if (!id) continue;
         const c = this.clients.get(id);
         if (!c) continue;
         const passenger = id === ride.passenger;
-        const { finished, ...pose } = ridePose(ride, now, passenger);
-        c.state = pose;
+        const { x, y, z, yaw, speed } = ridePose(ride, now, passenger);
+        c.state = { x, y, z, yaw, speed };
         c.lastStateAt = now;
-        c.rideGear = finished ? undefined : passenger ? 'passenger' : ride.gear;
+        c.rideGear = passenger ? 'passenger' : ride.gear;
       }
     }
-    if (this.slopes.finish(now) || this.slopeSteeringChanged) this.sendSlopeState();
+    if (ends.length || this.slopeSteeringChanged) this.sendSlopeState(undefined, ends);
+    for (const end of ends) {
+      if (end.reason !== 'offCourse') continue;
+      for (const id of [end.ride.driver, end.ride.passenger]) {
+        const c = id && this.clients.get(id);
+        if (c) this.send(c, { t: 'correct', ...SLOPE.start, y: c.state.y });
+      }
+    }
     this.slopeSteeringChanged = false;
   }
 
   private leaveSlope(client: Client) {
+    if (client.rideGear) this.advanceSlopes();
     const ride = this.slopes.forRider(client.id);
     if (!ride) return;
     if (ride.driver === client.id && ride.passenger) {
@@ -358,6 +376,7 @@ export class Room implements RoomEvents, ShopEvents {
           return;
         }
         if (this.slopes.act(client.id, client.name, client.state, msg, Date.now())) {
+          client.awaitingSlopeReturn = false;
           this.advanceSlopes();
           this.sendSlopeState();
         } else {
@@ -371,6 +390,11 @@ export class Room implements RoomEvents, ShopEvents {
         if (client.rideGear) {
           if (!msg.inside) return;
           this.leaveSlope(client);
+        }
+        // A riding-position packet already in flight cannot undo a return to the crest.
+        if (client.awaitingSlopeReturn) {
+          if (!msg.inside && Math.hypot(msg.x - SLOPE.start.x, msg.z - SLOPE.start.z) > SLOPE.reach) return;
+          client.awaitingSlopeReturn = false;
         }
         if (client.seat >= 0) {
           // Seated players stay put; walking away (a client that skipped

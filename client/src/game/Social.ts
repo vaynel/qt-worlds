@@ -46,6 +46,7 @@ export interface SocialOptions {
   /** Our own display name (welcome / live rename). */
   onLocalName?: (name: string, guest: boolean) => void;
   slopePose?: import('./WinterSlope').WinterSlope['poseFor'];
+  riding: () => boolean;
   tagView?: () => import('../world/NameTag').TagView;
   /** After a WebSocket reconnect (the server forgot room state). */
   onReconnect?: () => void;
@@ -358,6 +359,7 @@ export class Social {
   private sendStateNow() {
     const net = this.o.net;
     if (!net?.online) return;
+    if (this.o.riding() && this.o.space() === 'world') return;
     const p = this.o.player;
     const space = this.o.space();
     net.sendState({ x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw, speed: p.speed, ...(space !== 'world' ? { inside: space } : {}) });

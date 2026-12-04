@@ -1,8 +1,10 @@
-import { SLOPE, SLOPE_SECONDS, rideElapsed, ridePath, type SlopeAction, type SlopeRide } from './slope.js';
+import { SLOPE, rideFinishAt, ridePath, type SlopeAction, type SlopeEnd, type SlopeRide } from './slope.js';
 
 /** Ephemeral seating, like campfire logs. Keys are connection IDs, never account IDs. */
 export class SlopeRuns {
   readonly rides = new Map<string, SlopeRide>();
+  private readonly checkedAt = new WeakMap<SlopeRide, number>();
+  private ended: SlopeEnd[] = [];
 
   forRider(id: string) {
     return this.rides.get(id) ?? [...this.rides.values()].find(r => r.passenger === id);
@@ -18,13 +20,14 @@ export class SlopeRuns {
 
   act(id: string, name: string, position: { x: number; z: number }, action: Exclude<SlopeAction, { op: 'return' }>, now: number) {
     const ride = this.forRider(id);
+    if (ride && this.resolve(ride, now)) return false;
     if (action.op === 'leave') return this.leave(id);
     if (action.op === 'steer') {
       if (!ride || ride.driver !== id || ride.startedAt === null) return false;
       const pace = action.pace ?? 0;
       if (ride.direction === action.direction && ride.pace === pace) return false;
       const path = ridePath(ride, now);
-      ride.offset = path.offset;
+      ride.offset = path.x - SLOPE.start.x;
       ride.elapsedMs = path.elapsedMs;
       ride.tangent = path.tangent;
       ride.steeredAt = now;
@@ -50,14 +53,32 @@ export class SlopeRuns {
     return true;
   }
 
-  finish(now: number) {
-    let changed = false;
-    for (const r of this.rides.values()) {
-      if (r.startedAt !== null && rideElapsed(r, now) >= SLOPE_SECONDS[r.gear] * 1000) {
-        this.rides.delete(r.driver);
-        changed = true;
+  private resolve(ride: SlopeRide, now: number) {
+    if (ride.startedAt === null) return false;
+    const finishAt = rideFinishAt(ride);
+    const until = Math.min(now, finishAt);
+    // Check the intervening path too: a backgrounded solo game can resume
+    // past several bends, and a straight line can leave and re-enter the piste.
+    let at = this.checkedAt.get(ride) ?? ride.startedAt;
+    while (at < until) {
+      at = Math.min(at + 50, until);
+      if (ridePath(ride, at).offCourse) {
+        this.ended.push({ ride, at, reason: 'offCourse' });
+        this.rides.delete(ride.driver);
+        return true;
       }
     }
-    return changed;
+    this.checkedAt.set(ride, until);
+    if (now < finishAt) return false;
+    this.ended.push({ ride, at: finishAt, reason: 'finished' });
+    this.rides.delete(ride.driver);
+    return true;
+  }
+
+  advance(now: number): SlopeEnd[] {
+    for (const ride of this.rides.values()) this.resolve(ride, now);
+    const events = this.ended;
+    this.ended = [];
+    return events;
   }
 }

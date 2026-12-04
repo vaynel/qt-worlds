@@ -281,7 +281,10 @@ export class Game {
     this.rig = new CameraRig(this.camera, (x, z) => this.world.groundHeight(x, z), start.yaw);
     this.rig.setPortrait(canvas.clientWidth / Math.max(1, canvas.clientHeight) < 0.8);
     if (params.get('at') === 'worship') this.rig.pitch = 0.16;
-    this.slope = new WinterSlope(this.player, this.rig, session.net);
+    this.slope = new WinterSlope(this.player, this.rig, session.net, () => {
+      this.input.reset();
+      this.hud.toast('깃발 밖으로 나가서 출발대로 돌아왔어요.', this.elapsed, 5);
+    });
     this.rig.snap(this.player.position);
 
     this.input = new Input(
@@ -308,6 +311,7 @@ export class Game {
       onLocalName: (name, guest) => this.setLocalName(name, guest),
       onReconnect: () => this.voice?.rejoinAfterReconnect(),
       slopePose: id => this.slope.poseFor(id),
+      riding: () => !!this.slope.mine,
       tagView: () => this.tagView(),
       onWord: (word: WordPassage) => void this.devotion?.setWord(word),
       onWeather: (w) => this.applyWeather(w),

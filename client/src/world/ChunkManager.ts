@@ -1,7 +1,7 @@
-import { SLOPE, slopeDistance } from '../../../shared/protocol';
+import { SLOPE } from '../../../shared/protocol';
 import * as THREE from 'three';
 import { CELL_SIZE, CHUNK_CELLS, CHUNK_SIZE, PALETTE, SCREENING_CLEARING, VIEW_RADIUS, WATER_LEVEL } from './config';
-import type { Heightfield } from './Heightfield';
+import { snowTrailDistance, type Heightfield } from './Heightfield';
 import { natClearing } from './nativityLayout';
 import { hashCoords, mulberry32 } from './random';
 import { patchSurface } from './surface';
@@ -243,7 +243,7 @@ export class ChunkManager {
         const density = 0.04 + Math.max(0, forest) * 0.55;
         if (roll > density + 0.06) continue;
 
-        if (x > 7 && x < 41 && z > 20 && z < 100 && slopeDistance(x, z) < SLOPE.width + 4) continue;
+        if (snowTrailDistance(x, z) < SLOPE.width + 4) continue;
         if (this.field.landmarkAt(x, z, 8)) continue;
         if (Math.hypot(x - SCREENING_CLEARING.x, z - SCREENING_CLEARING.z) < SCREENING_CLEARING.radius + 3) continue;
         if (natClearing(x, z)) continue;

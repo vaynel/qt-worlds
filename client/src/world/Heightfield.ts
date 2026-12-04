@@ -5,6 +5,18 @@ import { CELL_SIZE, LANDMARKS, PALETTE, PLAZA, SCREENING_CLEARING, WATER_LEVEL, 
 import { NAT_SITES } from './nativityLayout';
 import { mulberry32 } from './random';
 
+// Leave room for the neighbouring vertices of each 2 m terrain cell. This
+// keeps the triangulated ground level across the entire marked piste.
+const PISTE_SHOULDER = SLOPE.width + CELL_SIZE * 2;
+const BANK_EDGE = PISTE_SHOULDER + 15;
+const END_MARGIN = BANK_EDGE + SLOPE.reach;
+const SIDE_MARGIN = SLOPE.bend + BANK_EDGE;
+
+export function snowTrailDistance(x: number, z: number): number {
+  if (Math.abs(x - SLOPE.start.x) > SIDE_MARGIN || z < SLOPE.start.z - END_MARGIN || z > SLOPE.end.z + END_MARGIN) return Infinity;
+  return slopeDistance(x, z);
+}
+
 interface PathSegment {
   ax: number;
   az: number;
@@ -130,9 +142,9 @@ export class Heightfield {
       const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
       if (t > 0) h += (s.height - h) * t;
     }
-    if (x > 1 && x < 48 && z > 12 && z < 108) {
-      const distance = slopeDistance(x, z);
-      h += (slopeHeight(z) - h) * (1 - smoothstep(SLOPE.width, 18, distance));
+    const distance = snowTrailDistance(x, z);
+    if (distance < BANK_EDGE) {
+      h += (slopeHeight(z) - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, distance));
     }
     return h;
   }
@@ -170,7 +182,7 @@ export class Heightfield {
   /** Flat low-poly face colour for a triangle centred at (x, z). */
   faceColor(x: number, z: number, h: number, slope: number, out: THREE.Color): THREE.Color {
     const tint = this.tint(x * 0.02, z * 0.02);
-    if (x > 10 && x < 39 && z > 24 && z < 97 && slopeDistance(x, z) < SLOPE.width + 1.7 + tint) {
+    if (snowTrailDistance(x, z) < SLOPE.width + 1.7 + tint) {
       return out.setHex(tint > .1 ? 0xe5eef0 : 0xd5e6e9);
     }
     if (h < WATER_LEVEL - 0.2) return out.setHex(PALETTE.underwater);

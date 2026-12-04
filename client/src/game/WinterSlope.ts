@@ -1,4 +1,4 @@
-import { SLOPE, ridePose, type Direction, type SlopeAction, type SlopeGear, type SlopeRide } from '../../../shared/protocol';
+import { SLOPE, dismountPose, ridePose, type Direction, type SlopeAction, type SlopeEnd, type SlopeGear, type SlopeRide } from '../../../shared/protocol';
 import { SlopeRuns } from '../../../shared/slopeRuns';
 import type { PlayerController } from '../entities/PlayerController';
 import type { NetClient } from '../net/NetClient';
@@ -22,20 +22,21 @@ export class WinterSlope {
   private direction: Direction = 0;
   private pace: Direction = 0;
 
-  constructor(private readonly player: PlayerController, private readonly rig: CameraRig, private readonly net: NetClient | null) {
+  constructor(private readonly player: PlayerController, private readonly rig: CameraRig, private readonly net: NetClient | null,
+    private readonly onReturn: () => void) {
     this.solo = net ? null : new SlopeRuns();
     this.modal.root.dataset.slope = '';
     const head = el('header', 'book-top');
     head.append(el('h2', 'book-title', '겨울 슬로프'), button('닫기', 'ghost', () => this.modal.close()));
     this.modal.sheet.classList.add('slope-sheet');
     this.modal.sheet.append(head, this.body);
-    net?.on({ slopeState: (rides, now) => this.receive(rides, now) });
+    net?.on({ slopeState: (rides, now, ends) => this.receive(rides, now, ends) });
   }
 
   private get me() { return this.net?.id ?? 'local'; }
   get mine() { return this.riders.get(this.me) ?? null; }
 
-  private receive(rides: SlopeRide[], now: number) {
+  private receive(rides: SlopeRide[], now: number, ends: SlopeEnd[] = []) {
     const previous = this.mine;
     this.clockOffset = now - performance.now();
     this.rides = rides;
@@ -46,11 +47,19 @@ export class WinterSlope {
     }
     const mine = this.mine;
     if (!mine && previous) {
-      const last = ridePose(previous, now, previous.passenger === this.me);
+      const end = ends.find(e => e.ride.driver === this.me || e.ride.passenger === this.me);
+      const passenger = previous.passenger === this.me;
+      const last = end ? dismountPose(end, passenger) : ridePose(previous, now, passenger);
+      this.player.yaw = last.yaw;
       this.player.teleport(last.x, last.z);
       this.player.avatar.setRideGear(undefined);
       this.direction = 0;
       this.pace = 0;
+      if (end?.reason === 'offCourse') {
+        this.rig.snap(this.player.position);
+        this.net?.sendState({ ...SLOPE.start, y: this.player.position.y, yaw: last.yaw, speed: 0 });
+        this.onReturn();
+      }
     }
     if (mine && mine.startedAt !== null && (!previous || previous.startedAt === null)) {
       this.rig.yaw = Math.PI;
@@ -71,7 +80,8 @@ export class WinterSlope {
     if (action.op === 'return') { this.player.teleport(SLOPE.start.x, SLOPE.start.z); return; }
     const now = Date.now();
     this.solo!.act(this.me, '나', p, action, now);
-    this.receive([...this.solo!.rides.values()].map(r => ({ ...r })), now);
+    const ends = this.solo!.advance(now);
+    this.receive([...this.solo!.rides.values()].map(r => ({ ...r })), now, ends);
   }
 
   get label() {
@@ -107,7 +117,8 @@ export class WinterSlope {
         ? mine.gear === 'sled' ? mine.passenger ? '친구가 뒷자리에 앉았어요.' : '혼자 출발하거나 뒷자리에 탈 친구를 기다려요.' : '준비되면 출발하세요.'
         : mine.name + ' 님과 함께 출발을 기다려요.'));
       if (driver) this.body.append(
-        el('p', '', '방향키나 조이스틱으로 좌우로 돌고, 위로 가속하고 아래로 감속해요.'),
+        el('p', '', '좌우로 눌러 방향을 잡고 손을 떼면 그 방향으로 계속 가요. 위로 가속하고 아래로 감속해요.'),
+        el('p', '', '양쪽 깃발 사이로 내려가세요. 깃발 밖으로 나가면 출발대로 돌아와요.'),
         button('출발하기', 'primary', () => this.send({ op: 'start' })),
       );
       this.body.append(button('내리기', 'ghost', () => this.send({ op: 'leave' })));
@@ -152,7 +163,8 @@ export class WinterSlope {
     const passenger = this.me === ride.passenger;
     const pose = ridePose(ride, now, passenger);
     this.player.rideAt(pose.x, pose.z, pose.yaw, passenger ? 'passenger' : ride.gear, dt, elapsed);
-    if (this.solo?.finish(now)) this.receive([], now);
+    const ends = this.solo?.advance(now);
+    if (ends?.length) this.receive([], now, ends);
     else if (!passenger && ride.startedAt !== null) {
       // The piste runs along Z. Orbiting to the other side reverses screen-right's X component.
       const screenRight = Math.cos(this.rig.yaw) < 0 ? -1 : 1;
