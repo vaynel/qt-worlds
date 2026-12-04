@@ -91,6 +91,17 @@ export class ChunkManager {
     this.update(x, z, Infinity);
   }
 
+  /** Keep the first stretch of a distant run visible while its surroundings stream in. */
+  prepareTrailhead(x: number, z: number, forwardX: number, forwardZ: number): void {
+    const aheadX = x + forwardX * CHUNK_SIZE, aheadZ = z + forwardZ * CHUNK_SIZE;
+    const cx = Math.floor(aheadX / CHUNK_SIZE), cz = Math.floor(aheadZ / CHUNK_SIZE);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!this.chunks.has(`${cx + dx},${cz + dz}`)) this.build(cx + dx, cz + dz);
+      }
+    }
+  }
+
   update(x: number, z: number, budget = 1): void {
     const pcx = Math.floor(x / CHUNK_SIZE);
     const pcz = Math.floor(z / CHUNK_SIZE);

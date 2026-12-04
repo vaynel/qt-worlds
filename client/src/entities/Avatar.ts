@@ -1,5 +1,6 @@
 import { slopeEquipment } from '../world/SnowTrail';
-import { slopeHeight, type RideGear } from '../../../shared/protocol';
+import type { RideGear } from '../../../shared/protocol';
+import { equipmentPitch } from '../world/Heightfield';
 import * as THREE from 'three';
 import {
   BENCH_SEAT_HEIGHT,
@@ -778,8 +779,8 @@ export class Avatar {
   /** speed in m/s; drives walk cycle, idle breathing and the prayer pose. */
   animate(dt: number, speed: number, elapsed: number): void {
     if (this.equipment) {
-      const z = this.root.position.z;
-      this.equipment.rotation.x = Math.atan((slopeHeight(z - .5) - slopeHeight(z + .5)) * Math.cos(this.root.rotation.y));
+      const { x, z } = this.root.position;
+      this.equipment.rotation.x = equipmentPitch(x, z, this.root.rotation.y);
     }
     const k = 1 - Math.exp(-6 * dt);
     this.seated += (this.seatedTarget - this.seated) * k;

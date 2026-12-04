@@ -6,3 +6,4 @@
 .slope-rack button { min-height: 48px; border: 1px solid var(--line, #d8caba); border-bottom: 3px solid #986247; background: #f7eee2; }
 .slope-rack [data-gear="skis"] { border-bottom-color: #32695d; }
 .slope-rack [data-gear="board"] { border-bottom-color: #b65235; }
+.slope-courses [aria-pressed="true"] { color: white; background: #32695d; border-color: #255348; }

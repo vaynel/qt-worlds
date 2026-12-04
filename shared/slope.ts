@@ -1,5 +1,6 @@
-/** Southeast snow run. The station, terrain and server use the same course. */
-export const SLOPE = { start: { x: 24, z: 36 }, end: { x: 24, z: 216 }, reach: 6, width: 7, bend: 16 } as const;
+import { SLOPE, SLOPE_COURSES, courseCenter, courseDistance, courseHeight, courseLocal, coursePoint, type SlopeCourseId } from './slopeCourses.js';
+export * from './slopeCourses.js';
+
 export const SLOPE_SECONDS = { sled: 9.6, skis: 7.8, board: 8.7 } as const;
 export const SLOPE_INPUT_WINDOW_MS = 120;
 export type SlopeGear = keyof typeof SLOPE_SECONDS;
@@ -7,7 +8,7 @@ export type RideGear = SlopeGear | 'passenger';
 export type Direction = -1 | 0 | 1;
 export type TurnStrength = .25 | .5 | 1;
 export type SlopeAction =
-  | { op: 'equip'; gear: SlopeGear }
+  | { op: 'equip'; gear: SlopeGear; course?: SlopeCourseId }
   | { op: 'join'; driver: string }
   | { op: 'steer'; direction: Direction; pace?: Direction; strength?: TurnStrength; inputSeq?: number; inputAt?: number }
   | { op: 'start' | 'leave' | 'return' };
@@ -17,6 +18,7 @@ export interface SlopeRide {
   name: string;
   passenger: string | null;
   gear: SlopeGear;
+  course?: SlopeCourseId;
   startedAt: number | null;
   offset: number;
   direction: Direction;
@@ -25,7 +27,7 @@ export interface SlopeRide {
   /** Progress at the last input change, in milliseconds of neutral-speed travel. */
   elapsedMs?: number;
   pace?: Direction;
-  /** World X travel per metre downhill at the last input change. */
+  /** Across-course travel per metre downhill at the last input change. */
   tangent?: number;
   /** Last driver input accepted by the server, for local steering prediction. */
   inputSeq?: number;
@@ -41,7 +43,10 @@ const isDirection = (v: unknown): v is Direction => v === -1 || v === 0 || v ===
 
 export function parseSlopeAction(m: Record<string, unknown>): SlopeAction | null {
   switch (m.op) {
-    case 'equip': return m.gear === 'sled' || m.gear === 'skis' || m.gear === 'board' ? { op: m.op, gear: m.gear } : null;
+    case 'equip':
+      if (m.gear !== 'sled' && m.gear !== 'skis' && m.gear !== 'board') return null;
+      if (m.course !== undefined && m.course !== 'winter' && m.course !== 'bethlehem' && m.course !== 'library') return null;
+      return { op: m.op, gear: m.gear, ...(m.course ? { course: m.course } : {}) };
     case 'join': return typeof m.driver === 'string' && m.driver.length > 0 && m.driver.length <= 64 ? { op: m.op, driver: m.driver } : null;
     case 'steer':
       if (!isDirection(m.direction) || (m.pace !== undefined && !isDirection(m.pace))) return null;
@@ -58,26 +63,14 @@ export function parseSlopeAction(m: Record<string, unknown>): SlopeAction | null
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-export function slopeCenter(z: number): number {
-  const t = clamp((z - SLOPE.start.z) / RUN_LENGTH, 0, 1);
-  return SLOPE.start.x + SLOPE.bend * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
-}
+// World-Z helpers retained for callers sampling the original winter run.
+export const slopeCenter = (z: number) => SLOPE.start.x + courseCenter(SLOPE_COURSES.winter, z - SLOPE.start.z);
+export const slopeHeight = (z: number) => courseHeight(SLOPE_COURSES.winter, z - SLOPE.start.z);
+export const slopeDistance = (x: number, z: number) => courseDistance(SLOPE_COURSES.winter, x, z);
 
-export function slopeHeight(z: number): number {
-  const t = clamp((z - SLOPE.start.z) / (SLOPE.end.z - SLOPE.start.z), 0, 1);
-  // Ease over the first and last eight metres onto the flat platforms. Between them
-  // the fall line holds a steady grade that reads clearly from a rider's seat.
-  const ramp = 8 / (SLOPE.end.z - SLOPE.start.z);
-  const fromEnd = 1 - t;
-  const fall = t < ramp ? t * t / (2 * ramp)
-    : fromEnd < ramp ? 1 - ramp - fromEnd * fromEnd / (2 * ramp) : t - ramp / 2;
-  return 32.4 - 30 * fall / (1 - ramp);
-}
-
-/** Signed distance from the piste's rounded ends and curving centreline. */
-export function slopeDistance(x: number, z: number): number {
-  return Math.hypot(x - slopeCenter(z), z - clamp(z, SLOPE.start.z - 2, SLOPE.end.z + 2));
-}
+export const rideCourse = (ride: SlopeRide) => SLOPE_COURSES[ride.course ?? 'winter'];
+const displayedCourse = (ride: SlopeRide) => ride.startedAt === null ? SLOPE_COURSES.winter : rideCourse(ride);
+const rideSeconds = (ride: SlopeRide) => SLOPE_SECONDS[ride.gear] * (rideCourse(ride).length / SLOPE_COURSES.winter.length);
 
 const paceRate = (ride: SlopeRide) => 1 + (ride.pace ?? 0) * .4;
 
@@ -88,10 +81,9 @@ export function rideElapsed(ride: SlopeRide, now: number): number {
 }
 
 export function rideFinishAt(ride: SlopeRide) {
-  return ride.steeredAt + (SLOPE_SECONDS[ride.gear] * 1000 - (ride.elapsedMs ?? 0)) / paceRate(ride);
+  return ride.steeredAt + (rideSeconds(ride) * 1000 - (ride.elapsedMs ?? 0)) / paceRate(ride);
 }
 
-const RUN_LENGTH = SLOPE.end.z - SLOPE.start.z;
 // Heading is stored as tan(yaw). Turn response is per second, so braking or
 // reaching the fast runout doesn't change how long a small adjustment takes.
 const TURN_RATE = 1.16;
@@ -100,27 +92,28 @@ const MAX_TANGENT = .95;
 
 export function ridePath(ride: SlopeRide, now: number) {
   const elapsedMs = rideElapsed(ride, now);
-  const duration = SLOPE_SECONDS[ride.gear];
+  const course = displayedCourse(ride);
+  const duration = rideSeconds(ride);
   const t = clamp(elapsedMs / (1000 * duration), 0, 1);
   const start = clamp((ride.elapsedMs ?? 0) / (1000 * duration), 0, 1);
   // Integrate a rising acceleration over the descent. The shorter runs keep
   // the same launch speed and reach 41/18 of that speed at the finish.
-  const z = SLOPE.start.z + RUN_LENGTH * t * (18 + t * (7 + 3 * t)) / 28;
+  const along = course.length * t * (18 + t * (7 + 3 * t)) / 28;
   const clockRate = paceRate(ride) / duration;
-  const speedScale = RUN_LENGTH * clockRate / 28;
+  const speedScale = course.length * clockRate / 28;
   let speed = speedScale * (18 + start * (14 + 9 * start));
   let acceleration = speedScale * clockRate * (14 + 18 * start);
   const jerk = speedScale * clockRate * clockRate * 18;
   let remaining = (t - start) / clockRate;
   let tangent = ride.tangent ?? 0;
-  let x = SLOPE.start.x + ride.offset;
+  let across = ride.offset;
 
   // Integrate sideways speed = heading tangent × downhill speed. In each
   // segment the tangent changes linearly and downhill speed quadratically.
   const carve = (seconds: number, turn: number) => {
     const distance = seconds * (speed + seconds * (acceleration / 2 + jerk * seconds / 6));
     const turnDistance = seconds * seconds * (speed / 2 + seconds * (acceleration / 3 + jerk * seconds / 8));
-    x += tangent * distance + turn * turnDistance;
+    across += tangent * distance + turn * turnDistance;
     tangent += turn * seconds;
     speed += seconds * (acceleration + jerk * seconds / 2);
     acceleration += jerk * seconds;
@@ -135,12 +128,13 @@ export function ridePath(ride: SlopeRide, now: number) {
     carve(Math.min(remaining, toLimit), dir * turn);
   }
   carve(remaining, 0);
-  return { x, z, tangent, elapsedMs, finished: t >= 1, offCourse: Math.abs(x - slopeCenter(z)) > SLOPE.width };
+  const { x, z } = coursePoint(course, along, across);
+  return { x, z, along, across, tangent, elapsedMs, finished: t >= 1, offCourse: Math.abs(across - courseCenter(course, along)) > course.width };
 }
 
 export function steerRide(ride: SlopeRide, direction: Direction, pace: Direction, now: number, strength: TurnStrength = 1) {
   const path = ridePath(ride, now);
-  ride.offset = path.x - SLOPE.start.x;
+  ride.offset = path.across;
   ride.elapsedMs = path.elapsedMs;
   ride.tangent = path.tangent;
   ride.steeredAt = now;
@@ -149,16 +143,17 @@ export function steerRide(ride: SlopeRide, direction: Direction, pace: Direction
   ride.pace = pace;
 }
 
-export function slopeSeat(x: number, z: number, yaw: number, passenger = false) {
+export function slopeSeat(x: number, z: number, yaw: number, passenger = false, course = SLOPE_COURSES.winter) {
   const rear = passenger ? 1.04 : 0;
   x -= Math.sin(yaw) * rear;
   z -= Math.cos(yaw) * rear;
-  return { x, y: slopeHeight(z), z, yaw, speed: 0 };
+  return { x, y: courseHeight(course, courseLocal(course, x, z).along), z, yaw, speed: 0 };
 }
 
 export function ridePose(ride: SlopeRide, now: number, passenger = false) {
   const path = ridePath(ride, now);
-  return { ...slopeSeat(path.x, path.z, Math.atan(path.tangent), passenger), finished: path.finished, offCourse: path.offCourse };
+  const course = displayedCourse(ride);
+  return { ...slopeSeat(path.x, path.z, course.yaw + Math.atan(path.tangent), passenger, course), finished: path.finished, offCourse: path.offCourse };
 }
 
 export function dismountPose(end: SlopeEnd, passenger: boolean) {

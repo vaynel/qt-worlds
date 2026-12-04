@@ -1,20 +1,42 @@
-import { SLOPE, slopeDistance, slopeHeight } from '../../../shared/protocol';
+import { SLOPE, SLOPE_COURSES, courseDistance, courseHeight, courseLocal } from '../../../shared/slopeCourses';
 import * as THREE from 'three';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
 import { CELL_SIZE, LANDMARKS, PALETTE, PLAZA, SCREENING_CLEARING, WATER_LEVEL, type LandmarkDef } from './config';
+import { LIBRARY_DOOR } from '../../../shared/protocol';
 import { NAT_SITES } from './nativityLayout';
 import { mulberry32 } from './random';
 
-// Leave room for the neighbouring vertices of each 2 m terrain cell. This
-// keeps the triangulated ground level across the entire marked piste.
+// Include neighbouring vertices of the 2 m terrain grid in the level cross-section.
 const PISTE_SHOULDER = SLOPE.width + CELL_SIZE * 2;
 const BANK_EDGE = PISTE_SHOULDER + 34;
-const END_MARGIN = BANK_EDGE + SLOPE.reach;
-const SIDE_MARGIN = SLOPE.bend + BANK_EDGE;
+const trails = Object.values(SLOPE_COURSES).map(course => {
+  const skirt = BANK_EDGE + SLOPE.reach;
+  const dx = skirt + Math.abs(course.right.x * course.bend);
+  const dz = skirt + Math.abs(course.right.z * course.bend);
+  return { course, minX: Math.min(course.start.x, course.end.x) - dx, maxX: Math.max(course.start.x, course.end.x) + dx,
+    minZ: Math.min(course.start.z, course.end.z) - dz, maxZ: Math.max(course.start.z, course.end.z) + dz };
+});
+
+function trailDistance(trail: typeof trails[number], x: number, z: number) {
+  if (x < trail.minX || x > trail.maxX || z < trail.minZ || z > trail.maxZ) return Infinity;
+  return courseDistance(trail.course, x, z);
+}
 
 export function snowTrailDistance(x: number, z: number): number {
-  if (Math.abs(x - SLOPE.start.x) > SIDE_MARGIN || z < SLOPE.start.z - END_MARGIN || z > SLOPE.end.z + END_MARGIN) return Infinity;
-  return slopeDistance(x, z);
+  let nearest = Infinity;
+  for (const trail of trails) nearest = Math.min(nearest, trailDistance(trail, x, z));
+  return nearest;
+}
+
+/** A rider always occupies one piste. Use its local fall line even on a northbound run. */
+export function equipmentPitch(x: number, z: number, yaw: number): number {
+  for (const trail of trails) {
+    const c = trail.course;
+    if (trailDistance(trail, x, z) > c.width + 2) continue;
+    const { along } = courseLocal(c, x, z);
+    return Math.atan((courseHeight(c, along - .5) - courseHeight(c, along + .5)) * Math.cos(yaw - c.yaw));
+  }
+  return 0;
 }
 
 // Keep nearby immutable grid vertices for repeated camera, collision and mesh samples.
@@ -37,6 +59,17 @@ interface PathSegment {
   lenSq: number;
 }
 
+type PathPoint = { x: number; z: number; height: number };
+
+function pathSegment(a: PathPoint, b: PathPoint): PathSegment {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  return {
+    minX: Math.min(a.x, b.x) - PATH_EDGE, maxX: Math.max(a.x, b.x) + PATH_EDGE,
+    minZ: Math.min(a.z, b.z) - PATH_EDGE, maxZ: Math.max(a.z, b.z) + PATH_EDGE,
+    ax: a.x, az: a.z, bx: b.x, bz: b.z, ah: a.height, bh: b.height, lenSq: dx * dx + dz * dz,
+  };
+}
+
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -53,7 +86,7 @@ const minApproachX = Math.min(...APPROACH.map(p => p[0])) - APPROACH_BANK;
 const maxApproachX = Math.max(...APPROACH.map(p => p[0])) + APPROACH_BANK;
 const minApproachZ = Math.min(...APPROACH.map(p => p[1])) - APPROACH_BANK;
 const maxApproachZ = Math.max(...APPROACH.map(p => p[1])) + APPROACH_BANK;
-const climb = slopeHeight(SLOPE.start.z) - PLAZA.height;
+const climb = SLOPE_COURSES.winter.startHeight - PLAZA.height;
 const approachSegments = APPROACH.slice(1).map(([x, z, fraction], i) => {
   const [ax, az, from] = APPROACH[i];
   const dx = x - ax, dz = z - az;
@@ -100,22 +133,20 @@ export class Heightfield {
     this.tint = createNoise2D(mulberry32(seed ^ 0x3456789));
     this.forest = createNoise2D(mulberry32(seed ^ 0x456789a));
 
-    const destinations = LANDMARKS.filter((l) => l.id !== 'plaza');
-    this.paths = destinations.map((l) => {
-      const dx = l.x - PLAZA.x;
-      const dz = l.z - PLAZA.z;
-      return {
-        minX: Math.min(PLAZA.x, l.x) - PATH_EDGE, maxX: Math.max(PLAZA.x, l.x) + PATH_EDGE,
-        minZ: Math.min(PLAZA.z, l.z) - PATH_EDGE, maxZ: Math.max(PLAZA.z, l.z) + PATH_EDGE,
-        ax: PLAZA.x,
-        az: PLAZA.z,
-        bx: l.x,
-        bz: l.z,
-        ah: PLAZA.height,
-        bh: l.height,
-        lenSq: dx * dx + dz * dz,
-      };
-    });
+    this.paths = LANDMARKS.filter(l => l.id !== 'plaza').map(l => pathSegment(PLAZA, l));
+    // Walk around the library's west wall to the front steps, or past the
+    // Bethlehem houses into the village square. The same paths clear trees.
+    for (const [course, turns] of [
+      [SLOPE_COURSES.library, [[-38, -41], [-33, -36], [-25, -37], [LIBRARY_DOOR.x, LIBRARY_DOOR.z]]],
+      [SLOPE_COURSES.bethlehem, [[82, 51], [86, 50], [87, 44], [93, 43]]],
+    ] as const) {
+      let from = { ...course.end, height: course.endHeight };
+      for (const [x, z] of turns) {
+        const to = { x, z, height: course.endHeight };
+        this.paths.push(pathSegment(from, to));
+        from = to;
+      }
+    }
   }
 
   /** Natural terrain before landmarks/paths are carved in. */
@@ -180,18 +211,29 @@ export class Heightfield {
       h += (target - h) * this.pathTmp.weight * 0.85;
     }
 
-    const distance = snowTrailDistance(x, z);
-    if (distance < BANK_EDGE) {
-      // A shorter north face keeps the Bethlehem road below the crest.
-      // The sides and southern runout blend more broadly.
-      const north = Math.max(0, SLOPE.start.z - 2 - z);
-      const bank = Math.hypot(distance, north * 2.6);
-      h += (slopeHeight(z) - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, bank));
+    let winterDistance = Infinity;
+    let destinationWeight = 0, destinationHeight = 0;
+    for (const trail of trails) {
+      const distance = trailDistance(trail, x, z);
+      if (distance >= BANK_EDGE) continue;
+      const c = trail.course;
+      const { along } = courseLocal(c, x, z);
+      // Preserve the western approach and the village road below the original crest.
+      if (c.id === 'winter') winterDistance = distance;
+      const shortFace = c.id === 'winter' ? Math.max(0, -2 - along) * 2.6 : 0;
+      const bank = Math.hypot(distance, shortFace);
+      const outsideWinter = c.id === 'winter' ? 1 : smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 5, winterDistance);
+      const height = courseHeight(c, along);
+      h += (height - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, bank)) * outsideWinter;
+      if (c.id !== 'winter' && distance < PISTE_SHOULDER + 3) {
+        destinationHeight = height;
+        destinationWeight = 1 - smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 3, distance);
+      }
     }
     const footpath = approachDistance(x, z, this.approachTmp);
     if (footpath < APPROACH_BANK) {
       const weight = 1 - smoothstep(3, APPROACH_BANK, footpath);
-      const outsidePiste = smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 4, distance);
+      const outsidePiste = smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 4, winterDistance);
       h += (this.approachTmp.height - h) * weight * outsidePiste;
     }
 
@@ -221,7 +263,9 @@ export class Heightfield {
       const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
       if (t > 0) h += (s.height - h) * t;
     }
-    return h;
+    // Destination clearings meet the flat runouts. Their broad falloffs must
+    // not pull the last few metres of snow out from under a moving rider.
+    return h + (destinationHeight - h) * destinationWeight;
   }
 
   gridHeight(ix: number, iz: number): number {

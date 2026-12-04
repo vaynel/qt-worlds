@@ -50,7 +50,7 @@ export class SlopeRuns {
     }
     if (action.op !== 'equip') return false;
     const offset = { sled: -2.4, skis: 0, board: 2.4 }[action.gear];
-    this.rides.set(id, { driver: id, name, passenger: null, gear: action.gear, startedAt: null, steeredAt: now, offset, direction: 0, elapsedMs: 0, pace: 0, inputSeq: 0 });
+    this.rides.set(id, { driver: id, name, passenger: null, gear: action.gear, course: action.course ?? 'winter', startedAt: null, steeredAt: now, offset, direction: 0, elapsedMs: 0, pace: 0, inputSeq: 0 });
     return true;
   }
 

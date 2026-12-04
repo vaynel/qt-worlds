@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SLOPE, slopeCenter, type SlopeGear } from '../../../shared/protocol';
+import type { SlopeGear } from '../../../shared/protocol';
+import { SLOPE, SLOPE_COURSES, courseCenter, coursePoint, type SlopeCourse } from '../../../shared/slopeCourses';
 import type { Heightfield } from './Heightfield';
 import { CELL_SIZE } from './config';
 import { UI_FONT } from './labels';
@@ -90,27 +91,28 @@ function sign(text: string, width: number) {
 }
 
 /** Dye follows the same cross-section the server tests for a course exit. */
-function courseMarkings(field: Heightfield) {
+function courseMarkings(field: Heightfield, c: SlopeCourse) {
   const xyz: number[] = [], indices: number[] = [];
-  const { start, end, width } = SLOPE;
-  const length = end.z - start.z;
+  const { length, width } = c;
   const rows = Math.ceil(length / CELL_SIZE);
-  const row = (left: number, right: number, z: number, connect: boolean) => {
+  const row = (left: number, right: number, along: number, connect: boolean) => {
     const i = xyz.length / 3;
-    for (const x of [left, right]) xyz.push(x, field.surfaceHeight(x, z) + .025, z);
+    for (const across of [left, right]) {
+      const { x, z } = coursePoint(c, along, across);
+      xyz.push(x, field.surfaceHeight(x, z) + .025, z);
+    }
     if (connect) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
   };
   for (const side of [-1, 1]) {
     for (let i = 0; i <= rows; i++) {
-      const z = start.z + length * i / rows;
-      const edge = slopeCenter(z) + side * width;
-      row(edge - .12, edge + .12, z, i > 0);
+      const along = length * i / rows;
+      const edge = courseCenter(c, along) + side * width;
+      row(edge - .12, edge + .12, along, i > 0);
     }
   }
   // A single crossing on the snow marks the entrance to the flat runout.
-  const finish = slopeCenter(end.z);
-  row(finish - width, finish + width, end.z - .14, false);
-  row(finish - width, finish + width, end.z + .14, true);
+  row(-width, width, length - .14, false);
+  row(-width, width, length + .14, true);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
   geometry.setIndex(indices);
@@ -123,15 +125,13 @@ function courseMarkings(field: Heightfield) {
 export class SnowTrail {
   readonly group = new THREE.Group();
   private readonly signs: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
-  private readonly fixtures: THREE.BufferGeometry;
-  private readonly markings: ReturnType<typeof courseMarkings>;
+  private readonly fixtures: THREE.BufferGeometry[] = [];
+  private readonly markings: ReturnType<typeof courseMarkings>[] = [];
 
   constructor(field: Heightfield) {
     this.group.name = '겨울 슬로프';
     const p = new Parts();
-    const { start, end } = SLOPE;
-    this.markings = courseMarkings(field);
-    this.group.add(this.markings);
+    const { start } = SLOPE;
     // An open-sided timber shelter and striped pennants mark the crest from the plaza.
     const roofX = start.x + 5, roofZ = start.z - 1, y = field.surfaceHeight(roofX, roofZ);
     for (const dx of [-1.35, 1.35]) for (const dz of [-.85, .85])
@@ -148,9 +148,9 @@ export class SnowTrail {
       item.position.set(roofX - 1.1 + i * .98, y + (gear === 'sled' ? .03 : .72), roofZ);
       this.group.add(item);
     }
-    const postSign = (label: string, x: number, z: number, yaw: number, w: number) => {
+    const postSign = (label: string, x: number, z: number, yaw: number, w: number, timber = p) => {
       const h = field.surfaceHeight(x, z);
-      p.box(x, h + .8, z, .18, 1.6, .18, TIMBER);
+      timber.box(x, h + .8, z, .18, 1.6, .18, TIMBER);
       const face = sign(label, w);
       face.position.set(x + .11 * Math.sin(yaw), h + 1.55, z + .11 * Math.cos(yaw));
       face.rotation.y = yaw;
@@ -168,26 +168,42 @@ export class SnowTrail {
       p.box(x, ground + .78, z, .18, .07, .18, CREAM);
     }
     postSign('겨울 슬로프', start.x - 4.6, start.z - 1.7, Math.PI, 3.3);
-    postSign('출발대로', end.x + 5.6, end.z + 1.8, Math.PI, 2.65);
-
-    const gateCount = Math.ceil((end.z - start.z) / 9);
-    for (let i = 0; i <= gateCount; i++) {
-      const z = start.z + (end.z - start.z) * i / gateCount;
-      for (const side of [-1,1]) {
-        const x = slopeCenter(z) + side * SLOPE.width;
-        const ground = field.surfaceHeight(x, z);
-        p.box(x, ground + .72, z, .095, 1.44, .095, TIMBER);
-        p.box(x + side * .29, ground + 1.21, z, .54, .35, .055, i % 2 ? PINE : RUST);
-        p.box(x + side * .29, ground + 1.27, z - .002, .56, .06, .06, CREAM);
+    for (const c of Object.values(SLOPE_COURSES)) {
+      const parts = c.id === 'winter' ? p : new Parts();
+      const markings = courseMarkings(field, c);
+      this.markings.push(markings);
+      this.group.add(markings);
+      if (c.id !== 'winter') {
+        // The lift sets riders at this gate, already facing downhill.
+        const gate = coursePoint(c, 3, -5.6);
+        postSign(c.name + ' 코스', gate.x, gate.z, c.yaw + Math.PI, 3.1, parts);
       }
+      const finish = coursePoint(c, c.length + 1.8, c.width - 1.4);
+      const label = c.id === 'winter' ? '출발대로' : c.id === 'bethlehem' ? '마을 광장 ↗' : '도서관 입구 ↖';
+      postSign(label, finish.x, finish.z, c.yaw + Math.PI, 2.9, parts);
+      const count = Math.ceil(c.length / 9);
+      for (let i = 0; i <= count; i++) {
+        const along = c.length * i / count;
+        for (const side of [-1, 1]) {
+          const across = courseCenter(c, along) + side * c.width;
+          const { x, z } = coursePoint(c, along, across);
+          const cloth = coursePoint(c, along, across + side * .29);
+          const ground = field.surfaceHeight(x, z);
+          parts.box(x, ground + .72, z, .095, 1.44, .095, TIMBER);
+          parts.box(cloth.x, ground + 1.21, cloth.z, .54, .35, .055, i % 2 ? PINE : RUST);
+          parts.box(cloth.x, ground + 1.27, cloth.z, .56, .06, .06, CREAM);
+        }
+      }
+      // Keep distant trailheads independently frustum-cullable.
+      const geometry = parts.bake();
+      this.fixtures.push(geometry);
+      this.group.add(new THREE.Mesh(geometry, paint));
     }
-    this.fixtures = p.bake();
-    this.group.add(new THREE.Mesh(this.fixtures, paint));
   }
+
   dispose() {
-    this.fixtures.dispose();
-    this.markings.geometry.dispose();
-    this.markings.material.dispose();
+    for (const g of this.fixtures) g.dispose();
+    for (const m of this.markings) { m.geometry.dispose(); m.material.dispose(); }
     for (const mesh of this.signs) {
       mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose();
     }

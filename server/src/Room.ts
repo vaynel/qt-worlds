@@ -1,5 +1,5 @@
 import { SlopeRuns } from '../../shared/slopeRuns.js';
-import { SLOPE, dismountPose, ridePose, slopeHeight, type RideGear, type SlopeEnd } from '../../shared/protocol.js';
+import { SLOPE, canReturnToSlopeStation, dismountPose, rideCourse, ridePose, slopeHeight, type RideGear, type SlopeEnd } from '../../shared/protocol.js';
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
@@ -65,6 +65,7 @@ interface Client {
   seatKind: SeatKind;
   rideGear?: RideGear;
   awaitingSlopeReturn?: boolean;
+  slopeDismount?: { x: number; z: number };
   buckets: { state: TokenBucket; chat: TokenBucket; seat: TokenBucket; voice: TokenBucket; signal: TokenBucket; voiceState: TokenBucket; emote: TokenBucket };
   /** Voice room this connection is in (group id, CAMPFIRE_VOICE_ROOM = the campfire), or null. */
   voiceGroup: number | null;
@@ -326,9 +327,14 @@ export class Room implements RoomEvents, ShopEvents {
     if (client.rideGear) this.advanceSlopes();
     const ride = this.slopes.forRider(client.id);
     if (!ride) return;
+    const remoteRun = ride.startedAt !== null && rideCourse(ride).id !== 'winter';
+    if (remoteRun) client.slopeDismount = { x: client.state.x, z: client.state.z };
     if (ride.driver === client.id && ride.passenger) {
       const other = this.clients.get(ride.passenger);
-      if (other) other.rideGear = undefined;
+      if (other) {
+        other.rideGear = undefined;
+        if (remoteRun) other.slopeDismount = { x: other.state.x, z: other.state.z };
+      }
     }
     this.slopes.leave(client.id);
     client.rideGear = undefined;
@@ -369,14 +375,17 @@ export class Room implements RoomEvents, ShopEvents {
         if (client.seat >= 0 || spaceOf(client) !== 'world') return;
         if (msg.op === 'leave') return this.leaveSlope(client);
         if (msg.op === 'return') {
-          if (this.slopes.forRider(client.id) || Math.hypot(client.state.x - SLOPE.end.x, client.state.z - SLOPE.end.z) > SLOPE.width + 2) return;
+          if (this.slopes.forRider(client.id) || !canReturnToSlopeStation(client.state.x, client.state.z, client.slopeDismount)) return;
           client.state = { ...SLOPE.start, y: slopeHeight(SLOPE.start.z), yaw: 0, speed: 0 };
           client.lastStateAt = Date.now();
+          client.slopeDismount = undefined;
+          client.awaitingSlopeReturn = true;
           this.send(client, { t: 'correct', ...SLOPE.start, y: client.state.y });
           return;
         }
         if (this.slopes.act(client.id, client.name, client.state, msg, Date.now())) {
           client.awaitingSlopeReturn = false;
+          client.slopeDismount = undefined;
           this.advanceSlopes();
           this.sendSlopeState();
         } else {

@@ -1,4 +1,4 @@
-import { SLOPE } from '../../../shared/protocol';
+import { SLOPE, type SlopeCourse } from '../../../shared/protocol';
 import { SnowTrail } from '../world/SnowTrail';
 import { WinterSlope } from './WinterSlope';
 import * as THREE from 'three';
@@ -284,7 +284,7 @@ export class Game {
     this.slope = new WinterSlope(this.player, this.rig, session.net, () => {
       this.input.reset();
       this.hud.toast('깃발 밖으로 나가서 출발대로 돌아왔어요.', this.elapsed, 5);
-    });
+    }, course => this.prepareTrailhead(course));
     this.rig.snap(this.player.position);
 
     this.input = new Input(
@@ -668,11 +668,18 @@ export class Game {
     return null;
   }
 
+  private slopeActionLabel() {
+    if (this.player.seat >= 0) return null;
+    const label = this.slope.label;
+    if (label === '다시 타기' && (this.nearLibraryDoor() || this.nearNativity)) return null;
+    return label;
+  }
+
   /** E key / action button: enter the 골방, sit/stand on a mat, read a lantern, or visit the shop. */
   private primaryAction() {
     if (this.inCloset || this.transitioning) return;
     if (this.inLibrary) return this.libraryAction();
-    if (this.player.seat < 0 && this.slope.label) return this.slope.action();
+    if (this.slopeActionLabel()) return this.slope.action();
     if (this.nearChalkboard()) return this.chalkView.open();
     if (this.player.seat < 0 && this.nearDoor()) return this.enterCloset();
     if (this.player.seat < 0 && this.nearLibraryDoor()) return this.enterLibrary();
@@ -1517,6 +1524,29 @@ export class Game {
     this.renderer.setAnimationLoop(this.tick);
   }
 
+  private async prepareTrailhead(course: SlopeCourse) {
+    const { start, forward } = course;
+    // Boarding moves us to a waiting seat at the station, possibly across a
+    // chunk boundary. Finish that shift before adding the destination tiles.
+    this.world.chunks.update(SLOPE.start.x, SLOPE.start.z);
+    this.world.chunks.prepareTrailhead(start.x, start.z, forward.x, forward.z);
+    const camera = this.camera.clone();
+    const rig = new CameraRig(camera, (x, z) => this.world.groundHeight(x, z), course.yaw + Math.PI);
+    rig.pitch = this.rig.pitch;
+    rig.setPortrait(camera.aspect < .8);
+    rig.snap(new THREE.Vector3(start.x, course.startHeight, start.z));
+    camera.updateMatrixWorld();
+    const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(projection);
+    const view = new THREE.Group();
+    this.scene.updateMatrixWorld();
+    this.scene.traverseVisible(object => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.Sprite || object instanceof THREE.Points || object instanceof THREE.Line)) return;
+      if (!object.frustumCulled || frustum.intersectsObject(object)) view.add(object.clone(false));
+    });
+    await this.renderer.compileAsync(view, camera, this.scene);
+  }
+
   private get movementBlocked() {
     return this.chat.focused || Modal.anyOpen || this.inCloset || this.transitioning;
   }
@@ -1703,7 +1733,7 @@ export class Game {
     this.nearShop = this.player.seat < 0 && Math.hypot(p0.x - SHOP_STALL.x, p0.z - SHOP_STALL.z) < SHOP_STALL.reach;
     this.nearNativity = this.player.seat < 0 ? this.world.weather.nativity.near(p0.x, p0.z) : null;
     const shopLabel = this.shop.open ? '소품 가게 보기' : '가게 안내 보기';
-    const slopeLabel = this.player.seat < 0 ? this.slope.label : null;
+    const slopeLabel = this.slopeActionLabel();
     if (slopeLabel) this.hud.setAction(touch ? slopeLabel : slopeLabel + ' (E)');
     else if (this.nearChalkboard()) this.hud.setAction(touch ? '오늘의 칠판 방명록' : '오늘의 칠판 방명록 (E)');
     else if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
@@ -1718,7 +1748,7 @@ export class Game {
 
     const p = this.player.position;
     const here = this.world.locate(p.x, p.z);
-    this.hud.setPlace(slopeLabel ? '겨울 슬로프' : this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius ? '찬양 상영터' : (here?.name ?? this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
+    this.hud.setPlace(slopeLabel && slopeLabel !== '다시 타기' ? '겨울 슬로프' : this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius ? '찬양 상영터' : (here?.name ?? this.world.weather.nativity.placeAt(p.x, p.z) ?? '들판'));
 
     const dn = this.world.dayNight;
     this.hud.setClock(dn.formatClock(), dn.phase, dn.night > 0.5);
