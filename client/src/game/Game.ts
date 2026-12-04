@@ -289,6 +289,7 @@ export class Game {
       document.getElementById('stick-zone')!,
       document.getElementById('stick-base')!,
       document.getElementById('stick-knob')!,
+      () => this.slope.releaseControls(),
     );
     this.hud.setTouch(this.input.isTouch);
 
@@ -1530,7 +1531,7 @@ export class Game {
     // 2. Simulation
     const bx = this.player.position.x;
     const bz = this.player.position.z;
-    if (!this.slope.update(dt, this.elapsed, this.move.x)) this.player.update(dt, this.move, this.rig.yaw, this.elapsed);
+    if (!this.slope.update(dt, this.elapsed, this.move)) this.player.update(dt, this.move, this.rig.yaw, this.elapsed);
     if (this.inLibrary) this.watchStuck(dt, bx, bz);
     this.social.update(dt, this.elapsed, Math.hypot(this.move.x, this.move.y) > 0.2);
 

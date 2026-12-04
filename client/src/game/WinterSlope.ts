@@ -3,10 +3,12 @@ import { SlopeRuns } from '../../../shared/slopeRuns';
 import type { PlayerController } from '../entities/PlayerController';
 import type { NetClient } from '../net/NetClient';
 import type { CameraRig } from '../systems/CameraRig';
+import type { MoveIntent } from '../systems/Input';
 import { button, el, Modal } from '../ui/dom';
 import '../ui/WinterSlope.css';
 
 const equipment = { sled: '썰매', skis: '스키', board: '스노보드' } as const;
+const axis = (value: number): Direction => value > .2 ? 1 : value < -.2 ? -1 : 0;
 
 export class WinterSlope {
   private readonly modal = new Modal('slope-overlay', '겨울 슬로프');
@@ -18,6 +20,7 @@ export class WinterSlope {
   private readonly solo: SlopeRuns | null;
   private clockOffset = 0;
   private direction: Direction = 0;
+  private pace: Direction = 0;
 
   constructor(private readonly player: PlayerController, private readonly rig: CameraRig, private readonly net: NetClient | null) {
     this.solo = net ? null : new SlopeRuns();
@@ -47,6 +50,7 @@ export class WinterSlope {
       this.player.teleport(last.x, last.z);
       this.player.avatar.setRideGear(undefined);
       this.direction = 0;
+      this.pace = 0;
     }
     if (mine && mine.startedAt !== null && (!previous || previous.startedAt === null)) {
       this.rig.yaw = Math.PI;
@@ -100,9 +104,12 @@ export class WinterSlope {
     if (mine) {
       const driver = mine.driver === this.me;
       this.body.append(el('p', '', driver
-        ? mine.gear === 'sled' ? mine.passenger ? '친구가 뒷자리에 앉았어요.' : '혼자 출발하거나 뒷자리에 탈 친구를 기다려요.' : '준비되면 출발하세요. 좌우로 방향을 바꿀 수 있어요.'
+        ? mine.gear === 'sled' ? mine.passenger ? '친구가 뒷자리에 앉았어요.' : '혼자 출발하거나 뒷자리에 탈 친구를 기다려요.' : '준비되면 출발하세요.'
         : mine.name + ' 님과 함께 출발을 기다려요.'));
-      if (driver) this.body.append(button('출발하기', 'primary', () => this.send({ op: 'start' })));
+      if (driver) this.body.append(
+        el('p', '', '방향키나 조이스틱으로 좌우로 돌고, 위로 가속하고 아래로 감속해요.'),
+        button('출발하기', 'primary', () => this.send({ op: 'start' })),
+      );
       this.body.append(button('내리기', 'ghost', () => this.send({ op: 'leave' })));
       return;
     }
@@ -128,7 +135,16 @@ export class WinterSlope {
     return { ...ridePose(ride, this.frameTime, rear), gear: rear ? 'passenger' as const : ride.gear };
   }
 
-  update(dt: number, elapsed: number, horizontal: number): boolean {
+  private steer(direction: Direction, pace: Direction) {
+    if (this.direction === direction && this.pace === pace) return;
+    this.direction = direction;
+    this.pace = pace;
+    this.send({ op: 'steer', direction, pace });
+  }
+
+  releaseControls() { this.steer(0, 0); }
+
+  update(dt: number, elapsed: number, move: MoveIntent): boolean {
     if (this.net && !this.net.online && this.rides.length) this.receive([], performance.now() + this.clockOffset);
     const now = this.frameTime = performance.now() + this.clockOffset;
     const ride = this.mine;
@@ -137,13 +153,10 @@ export class WinterSlope {
     const pose = ridePose(ride, now, passenger);
     this.player.rideAt(pose.x, pose.z, pose.yaw, passenger ? 'passenger' : ride.gear, dt, elapsed);
     if (this.solo?.finish(now)) this.receive([], now);
-    if (!passenger && ride.startedAt !== null) {
-      // From behind a southbound rider, screen-left points toward positive world X.
-      const direction: Direction = horizontal > .2 ? -1 : horizontal < -.2 ? 1 : 0;
-      if (direction !== this.direction) {
-        this.direction = direction;
-        this.send({ op: 'steer', direction });
-      }
+    else if (!passenger && ride.startedAt !== null) {
+      // The piste runs along Z. Orbiting to the other side reverses screen-right's X component.
+      const screenRight = Math.cos(this.rig.yaw) < 0 ? -1 : 1;
+      this.steer(axis(move.x * screenRight), axis(move.y));
     }
     return true;
   }

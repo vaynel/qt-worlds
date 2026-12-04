@@ -56,12 +56,14 @@ export class Input {
     private readonly stickZone: HTMLElement,
     private readonly stickBase: HTMLElement,
     private readonly stickKnob: HTMLElement,
+    private readonly onReset: () => void,
   ) {
     this.isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
     this.on(window, 'keydown', (e) => this.onKey(e as KeyboardEvent, true));
     this.on(window, 'keyup', (e) => this.onKey(e as KeyboardEvent, false));
     this.on(window, 'blur', () => this.reset());
+    this.on(document, 'visibilitychange', () => { if (document.hidden) this.reset(); });
 
     this.on(surface, 'pointerdown', (e) => this.onSurfaceDown(e as PointerEvent));
     this.on(window, 'pointermove', (e) => this.onPointerMove(e as PointerEvent));
@@ -250,6 +252,9 @@ export class Input {
     this.stickPointer = null;
     this.pinch = null;
     this.touches.clear();
+    this.stickKnob.style.transform = 'translate(-50%, -50%)';
+    this.stickBase.classList.remove('active');
+    this.onReset();
   }
 
   dispose() {
