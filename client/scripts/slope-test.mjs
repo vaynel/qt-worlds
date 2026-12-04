@@ -243,8 +243,11 @@ try {
   step('shared downhill');
   await sheet(a).getByRole('button', { name: '출발하기', exact: true }).click();
   await sheet(a).waitFor({ state: 'hidden' });
-  const tandem = await Promise.all(pages.map(ride));
-  check('driver and passenger descend together with one shared start time', tandem[0].startedAt === tandem[1].startedAt);
+  const departures = await Promise.all(pages.map(async p => {
+    const startedAt = await until(p, () => window.__WORLDS_TEST__.slope()?.startedAt);
+    return startedAt.jsonValue();
+  }));
+  check('driver and passenger descend together with one shared start time', departures[0] === departures[1]);
   const seating = Promise.all(pages.map(async (p, index) => {
     const pose = await until(p, ({ start, finish }) => {
       const { player, net } = window.__WORLDS_DEBUG__;

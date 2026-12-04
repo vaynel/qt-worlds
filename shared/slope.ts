@@ -1,6 +1,6 @@
 /** Southeast snow run. The station, terrain and server use the same course. */
 export const SLOPE = { start: { x: 24, z: 36 }, end: { x: 24, z: 216 }, reach: 6, width: 7, bend: 16 } as const;
-export const SLOPE_SECONDS = { sled: 32, skis: 26, board: 29 } as const;
+export const SLOPE_SECONDS = { sled: 28.8, skis: 23.4, board: 26.1 } as const;
 export const SLOPE_INPUT_WINDOW_MS = 120;
 export type SlopeGear = keyof typeof SLOPE_SECONDS;
 export type RideGear = SlopeGear | 'passenger';
@@ -103,22 +103,27 @@ export function ridePath(ride: SlopeRide, now: number) {
   const duration = SLOPE_SECONDS[ride.gear];
   const t = clamp(elapsedMs / (1000 * duration), 0, 1);
   const start = clamp((ride.elapsedMs ?? 0) / (1000 * duration), 0, 1);
-  // Constant downhill acceleration: terminal speed is 9/5 of starting speed.
-  const z = SLOPE.start.z + RUN_LENGTH * t * (5 + 2 * t) / 7;
+  // Integrate a rising acceleration over the descent. The shorter runs keep
+  // the same launch speed and reach 41/18 of that speed at the finish.
+  const z = SLOPE.start.z + RUN_LENGTH * t * (18 + t * (7 + 3 * t)) / 28;
   const clockRate = paceRate(ride) / duration;
-  let speed = RUN_LENGTH * (5 + 4 * start) * clockRate / 7;
-  const acceleration = RUN_LENGTH * 4 * clockRate * clockRate / 7;
+  const speedScale = RUN_LENGTH * clockRate / 28;
+  let speed = speedScale * (18 + start * (14 + 9 * start));
+  let acceleration = speedScale * clockRate * (14 + 18 * start);
+  const jerk = speedScale * clockRate * clockRate * 18;
   let remaining = (t - start) / clockRate;
   let tangent = ride.tangent ?? 0;
   let x = SLOPE.start.x + ride.offset;
 
-  // Integrate sideways speed = heading tangent × downhill speed. Both vary
-  // linearly during each turn, so input changes never jump the sled's position.
+  // Integrate sideways speed = heading tangent × downhill speed. In each
+  // segment the tangent changes linearly and downhill speed quadratically.
   const carve = (seconds: number, turn: number) => {
-    const distance = seconds * (speed + acceleration * seconds / 2);
-    x += tangent * distance + turn * seconds * seconds * (speed / 2 + acceleration * seconds / 3);
+    const distance = seconds * (speed + seconds * (acceleration / 2 + jerk * seconds / 6));
+    const turnDistance = seconds * seconds * (speed / 2 + seconds * (acceleration / 3 + jerk * seconds / 8));
+    x += tangent * distance + turn * turnDistance;
     tangent += turn * seconds;
-    speed += acceleration * seconds;
+    speed += seconds * (acceleration + jerk * seconds / 2);
+    acceleration += jerk * seconds;
     remaining -= seconds;
   };
   const dir = ride.direction;

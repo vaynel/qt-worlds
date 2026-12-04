@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SlopeRuns } from '../dist/shared/slopeRuns.js';
 import { SLOPE, SLOPE_SECONDS, parseClientMessage, ridePose } from '../dist/shared/protocol.js';
-import { slopeCenter } from '../dist/shared/slope.js';
+import { slopeCenter, steerRide } from '../dist/shared/slope.js';
 
 test('driver and passenger leave the flagged course together and can ride again', () => {
   const slopes = new SlopeRuns();
@@ -171,6 +171,11 @@ test('every mount responds to a short press and can reverse a hard turn within a
       const ride = runs.forRider('driver');
       assert.ok(ridePose(ride, 200).yaw > .2, gear + ' responds even to a short press');
       const turning = ridePose(ride, 700);
+      const checkpoint = { ...ride };
+      steerRide(checkpoint, 1, pace, 400);
+      const continued = ridePose(checkpoint, 700);
+      assert.ok(Math.hypot(continued.x - turning.x, continued.z - turning.z, continued.yaw - turning.yaw) < 1e-8,
+        'recording a new position mid-turn preserves the remaining path at the selected pace');
       assert.ok(turning.yaw > .65);
       const oppositePace = pace === 1 ? -1 : 1;
       assert.ok(act({ op: 'steer', direction: -1, pace: oppositePace }, 700));
@@ -211,10 +216,11 @@ test('a rider who steers both bends reaches the runout exactly once with every m
       act({ op: 'steer', direction }, now);
     }
     const first = distances[0], middle = distances[Math.floor(distances.length / 2)], last = distances.at(-1);
-    assert.ok(first > 0 && middle > first * 1.2 && last > middle * 1.12,
+    assert.ok(first > 0 && middle > first * 1.2 && last > first * 2,
       gear + ' neutral downhill metres per second: ' + [first, middle, last].map(v => v.toFixed(2)).join(', '));
-    assert.ok(distances.every((distance, i) => i === 0 || distance > distances[i - 1]),
-      gear + ' gains speed throughout the descent with the pace keys released');
+    const gains = distances.slice(1).map((speed, i) => speed - distances[i]);
+    assert.ok(gains[0] > 0 && gains.every((gain, i) => i === 0 || gain > gains[i - 1] + 1e-6),
+      gear + ' gains more speed each second than it did the second before');
     assert.deepEqual([...turns].sort(), [-1, 1]);
     assert.ok(Math.abs(ridePose(ride, duration).z - SLOPE.end.z) < .001);
     assert.deepEqual(runs.advance(duration).map(outcome => outcome.reason), ['finished']);
