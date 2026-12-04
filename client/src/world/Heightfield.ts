@@ -8,7 +8,7 @@ import { mulberry32 } from './random';
 // Leave room for the neighbouring vertices of each 2 m terrain cell. This
 // keeps the triangulated ground level across the entire marked piste.
 const PISTE_SHOULDER = SLOPE.width + CELL_SIZE * 2;
-const BANK_EDGE = PISTE_SHOULDER + 15;
+const BANK_EDGE = PISTE_SHOULDER + 34;
 const END_MARGIN = BANK_EDGE + SLOPE.reach;
 const SIDE_MARGIN = SLOPE.bend + BANK_EDGE;
 
@@ -32,6 +32,39 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+// The footpath doubles back on the west shoulder. Each height fraction is
+// relative to the plaza and crest, so a change in drop keeps the trail joined.
+const APPROACH = [
+  [8, 12, 0], [-4, 25, .09], [-10, 40, .24], [-7, 55, .44],
+  [2, 62, .62], [10, 53, .84], [13, 43, .95], [18, 35, 1], [24, 34, 1],
+] as const;
+const APPROACH_BANK = 10;
+const minApproachX = Math.min(...APPROACH.map(p => p[0])) - APPROACH_BANK;
+const maxApproachX = Math.max(...APPROACH.map(p => p[0])) + APPROACH_BANK;
+const minApproachZ = Math.min(...APPROACH.map(p => p[1])) - APPROACH_BANK;
+const maxApproachZ = Math.max(...APPROACH.map(p => p[1])) + APPROACH_BANK;
+const climb = slopeHeight(SLOPE.start.z) - PLAZA.height;
+const approachSegments = APPROACH.slice(1).map(([x, z, fraction], i) => {
+  const [ax, az, from] = APPROACH[i];
+  const dx = x - ax, dz = z - az;
+  return { ax, az, dx, dz, lenSq: dx * dx + dz * dz, height: PLAZA.height + from * climb, rise: (fraction - from) * climb };
+});
+
+function approachDistance(x: number, z: number, out: { height: number }): number {
+  if (x < minApproachX || x > maxApproachX || z < minApproachZ || z > maxApproachZ) return Infinity;
+  let closestSq = APPROACH_BANK * APPROACH_BANK;
+  for (const p of approachSegments) {
+    const t = Math.min(1, Math.max(0, ((x - p.ax) * p.dx + (z - p.az) * p.dz) / p.lenSq));
+    const dx = x - p.ax - t * p.dx, dz = z - p.az - t * p.dz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < closestSq) {
+      closestSq = dSq;
+      out.height = p.height + t * p.rise;
+    }
+  }
+  return Math.sqrt(closestSq);
+}
+
 /**
  * The single source of truth for ground height. Both the chunk meshes and the
  * player/camera collision read from here, so what you see is what you stand on.
@@ -54,7 +87,7 @@ export class Heightfield {
     this.tint = createNoise2D(mulberry32(seed ^ 0x3456789));
     this.forest = createNoise2D(mulberry32(seed ^ 0x456789a));
 
-    const destinations = [...LANDMARKS.filter((l) => l.id !== 'plaza'), { ...SLOPE.start, height: slopeHeight(SLOPE.start.z) }];
+    const destinations = LANDMARKS.filter((l) => l.id !== 'plaza');
     this.paths = destinations.map((l) => {
       const dx = l.x - PLAZA.x;
       const dz = l.z - PLAZA.z;
@@ -89,7 +122,7 @@ export class Heightfield {
   }
 
   /** 0..1 how strongly a point belongs to a path, plus the path's target height. */
-  pathInfo(x: number, z: number, out: { weight: number; height: number }): void {
+  private landmarkPath(x: number, z: number, out: { weight: number; height: number }): void {
     out.weight = 0;
     out.height = 0;
     for (const p of this.paths) {
@@ -109,15 +142,41 @@ export class Heightfield {
   }
 
   private readonly pathTmp = { weight: 0, height: 0 };
+  private readonly approachTmp = { height: 0 };
+
+  pathInfo(x: number, z: number, out: { weight: number; height: number }): void {
+    this.landmarkPath(x, z, out);
+    const d = approachDistance(x, z, this.approachTmp);
+    const weight = 1 - smoothstep(1.6, 5.5, d);
+    if (weight > out.weight) {
+      out.weight = weight;
+      out.height = this.approachTmp.height;
+    }
+  }
 
   rawHeight(x: number, z: number): number {
     let h = this.natural(x, z);
 
     // Paths: a smooth, always-dry ramp between the plaza and each landmark.
-    this.pathInfo(x, z, this.pathTmp);
+    this.landmarkPath(x, z, this.pathTmp);
     if (this.pathTmp.weight > 0) {
       const target = Math.max(this.pathTmp.height, WATER_LEVEL + 0.9);
       h += (target - h) * this.pathTmp.weight * 0.85;
+    }
+
+    const distance = snowTrailDistance(x, z);
+    if (distance < BANK_EDGE) {
+      // A shorter north face keeps the Bethlehem road below the crest.
+      // The sides and southern runout blend more broadly.
+      const north = Math.max(0, SLOPE.start.z - 2 - z);
+      const bank = Math.hypot(distance, north * 2.6);
+      h += (slopeHeight(z) - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, bank));
+    }
+    const footpath = approachDistance(x, z, this.approachTmp);
+    if (footpath < APPROACH_BANK) {
+      const weight = 1 - smoothstep(3, APPROACH_BANK, footpath);
+      const outsidePiste = smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 4, distance);
+      h += (this.approachTmp.height - h) * weight * outsidePiste;
     }
 
     // Landmarks: flatten to their authored height.
@@ -141,10 +200,6 @@ export class Heightfield {
       const d = Math.hypot(x - s.x, z - s.z);
       const t = 1 - smoothstep(s.radius, s.radius + s.falloff, d);
       if (t > 0) h += (s.height - h) * t;
-    }
-    const distance = snowTrailDistance(x, z);
-    if (distance < BANK_EDGE) {
-      h += (slopeHeight(z) - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, distance));
     }
     return h;
   }

@@ -166,7 +166,8 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   Legal pages and the admin dashboard use the same-origin script policy.
 - **Winter slope:** `?at=slope` opens at the head of the southeast snow run. The station offers a sled, skis
   and a snowboard. A second visitor can take the back of a waiting sled. `Room` processes boarding and steering,
-  and publishes the shared ride state. The 180 m run bends south from the station. Riders steer between blue
+  and publishes the shared ride state. A marked footpath climbs the west shoulder from the plaza.
+  The 180 m run bends south from the station and drops 30 m to a dry runout. Riders steer between blue
   lines and paired flags. Crossing either edge returns everyone on that ride to the start.
   `shared/slope.ts` defines the centreline, half-width, ground height and rider positions. The terrain, tree
   clearings, markings and flags follow that geometry through the finish line and runout.

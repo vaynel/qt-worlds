@@ -10,11 +10,12 @@ const sheet = page => page.locator('[data-slope]');
 const action = (page, text) => page.locator('#action-btn').filter({ hasText: text });
 const ride = page => page.evaluate(() => window.__WORLDS_TEST__.slope());
 
-async function drive(page, viewers, turn, speedKey) {
+async function drive(page, viewers, turn, speedKey, holdUntilReturn = false) {
   const { x, screenX } = await page.evaluate(() => {
     const world = window.__WORLDS_TEST__;
     const { x, z } = world.playerPos();
-    const screenX = world.libraryScreen(x + 1, 5, z).x - world.libraryScreen(x, 5, z).x;
+    const seatY = window.__WORLDS_DEBUG__.player.y;
+    const screenX = world.libraryScreen(x + 1, seatY, z).x - world.libraryScreen(x, seatY, z).x;
     return { x, screenX };
   });
   const direction = Math.sign(screenX) * (turn === 'ArrowRight' ? 1 : -1);
@@ -35,6 +36,18 @@ async function drive(page, viewers, turn, speedKey) {
     const lateralMovement = end.x - x;
     check(turn + ' moves across the piste in the pressed screen direction while ' + speedKey + ' changes pace',
       direction * lateralMovement > .1, lateralMovement.toFixed(2) + ' m');
+    if (holdUntilReturn) {
+      await Promise.all(viewers.map(returnedToStation));
+      const position = () => page.evaluate(() => window.__WORLDS_TEST__.playerPos());
+      const before = await position();
+      // A second keydown for the same held key sends the browser's auto-repeat event.
+      await page.keyboard.down(turn);
+      await page.waitForTimeout(750);
+      const after = await position();
+      check('a held turn key does not walk the rider away after an off-course return',
+        Math.hypot(after.x - before.x, after.z - before.z) < .05);
+      return;
+    }
   } catch (error) {
     const sample = await page.evaluate(() => ({ position: window.__WORLDS_TEST__.playerPos(), ride: window.__WORLDS_TEST__.slope() }));
     throw new Error(turn + ' from x=' + x + ' expected direction ' + direction + ', got ' + JSON.stringify(sample), { cause: error });
@@ -54,23 +67,6 @@ async function returnedToStation(page) {
     return !test.slope() && Math.hypot(p.x - start.x, p.z - start.z) <= start.reach;
   }, { ...SLOPE.start, reach: SLOPE.reach });
   await action(page, /겨울 슬로프/).waitFor();
-}
-
-async function holdThroughReturn(driver, viewers) {
-  await driver.keyboard.down('ArrowLeft');
-  try {
-    await Promise.all(viewers.map(returnedToStation));
-    const position = () => driver.evaluate(() => window.__WORLDS_TEST__.playerPos());
-    const before = await position();
-    // Pressing a held key again sends the browser's auto-repeat event.
-    await driver.keyboard.down('ArrowLeft');
-    await driver.waitForTimeout(750);
-    const after = await position();
-    check('a held turn key does not walk the rider away after an off-course return',
-      Math.hypot(after.x - before.x, after.z - before.z) < .05);
-  } finally {
-    await driver.keyboard.up('ArrowLeft');
-  }
 }
 
 // Follow the flags with the same keyboard used by the driver. Look ahead a few
@@ -104,7 +100,7 @@ async function steerToRunout(page) {
         held = key;
       }
       if (process.env.SLOPE_SHOT && !screenshotTaken && z > SLOPE.start.z + 42 && !held) {
-        await page.screenshot({ path: process.env.SLOPE_SHOT });
+        await page.screenshot({ path: process.env.SLOPE_SHOT, scale: 'css' });
         screenshotTaken = true;
       }
       await page.waitForTimeout(150);
@@ -135,12 +131,50 @@ async function finish(page) {
   return sample.jsonValue();
 }
 
+async function checkLocalSteering(page) {
+  await sheet(page).getByRole('button', { name: '썰매', exact: true }).click();
+  await sheet(page).getByRole('button', { name: '출발하기', exact: true }).click();
+  await until(page, () => window.__WORLDS_TEST__.slope()?.startedAt);
+  // Hold only steering messages. Both clocks, the server and the renderer keep running.
+  const flush = await page.evaluateHandle(() => {
+    const send = WebSocket.prototype.send;
+    const pending = [];
+    WebSocket.prototype.send = function (data) {
+      const message = typeof data === 'string' && data.includes('"steer"') && JSON.parse(data);
+      if (message?.t === 'slope' && message.op === 'steer') pending.push([this, data]);
+      else send.call(this, data);
+    };
+    return () => {
+      WebSocket.prototype.send = send;
+      for (const [socket, data] of pending) send.call(socket, data);
+    };
+  });
+  try {
+    const startX = await page.evaluate(() => window.__WORLDS_TEST__.playerPos().x);
+    await page.keyboard.down('ArrowLeft');
+    await until(page, startX => {
+      const test = window.__WORLDS_TEST__;
+      return test.slope()?.direction === 0 && test.playerPos().x > startX + .15;
+    }, startX, 5000);
+    check('the driver sees the sled turn before the server receives the key', true);
+  } finally {
+    await page.keyboard.up('ArrowLeft');
+    await flush.evaluate(release => release());
+    await flush.dispose();
+  }
+  await until(page, () => {
+    const state = window.__WORLDS_TEST__.slope();
+    return state?.inputSeq >= 2 && state.direction === 0;
+  }, undefined, 5000);
+  check('the server acknowledges the latest release after a delayed turn', true);
+}
+
 let browser;
 try {
   startServer(port, db, { SERVE_CLIENT: '1' });
   await waitHttp(base + 'health');
   browser = await launch();
-  const desktopContext = await browser.newContext({ ...desktop, viewport: { width: 800, height: 450 } });
+  const desktopContext = await browser.newContext({ ...desktop, viewport: { width: 800, height: 450 }, deviceScaleFactor: .75 });
   const phoneContext = await browser.newContext({ ...mobile, deviceScaleFactor: 1 });
   const a = await desktopContext.newPage(), b = await phoneContext.newPage();
   const pages = [a, b];
@@ -177,8 +211,9 @@ try {
   step('shared downhill');
   await sheet(a).getByRole('button', { name: '출발하기', exact: true }).click();
   await sheet(a).waitFor({ state: 'hidden' });
-  await drive(a, pages, 'ArrowLeft', 'ArrowDown');
-  const midRun = await Promise.all(pages.map(async (p, index) => {
+  const tandem = await Promise.all(pages.map(ride));
+  check('driver and passenger descend together with one shared start time', tandem[0].startedAt === tandem[1].startedAt);
+  const seating = Promise.all(pages.map(async (p, index) => {
     const pose = await until(p, ({ start, finish }) => {
       const { player, net } = window.__WORLDS_DEBUG__;
       const other = net.remotes.find(r => r.visible);
@@ -188,13 +223,11 @@ try {
     const { distance, otherAhead, seated } = await pose.jsonValue();
     return { distance, seated, behind: otherAhead === (index === 1) };
   }));
+  const [midRun] = await Promise.all([seating, drive(a, pages, 'ArrowLeft', 'ArrowDown', true)]);
   // At speed the ordinary remote-avatar interpolation delay would place the other rider off the sled.
   check('both views keep the rear rider seated on the sled at speed',
     midRun.every(p => Math.abs(p.distance - 1.04) < .06 && p.behind && p.seated),
     midRun.map(p => p.distance.toFixed(2) + ' m').join(', '));
-  const tandem = await Promise.all(pages.map(ride));
-  check('driver and passenger descend together with one shared start time', tandem[0].startedAt === tandem[1].startedAt);
-  await holdThroughReturn(a, pages);
   check('both riders get the off-course notice and return to the station', true);
   await Promise.all([enterStation(a, false), enterStation(b, true)]);
 
@@ -227,18 +260,25 @@ try {
   await phoneContext.close();
   await rearSeat.waitFor({ state: 'hidden' });
   check('a disconnected driver’s waiting sled is removed from the station', nearStart?.driver === passenger.net.id);
-  step('steer both bends to the runout');
-  if (process.env.SLOPE_SHOT) await a.setViewportSize(desktop.viewport);
+  step('steer with the camera facing uphill');
   await sheet(a).getByRole('button', { name: '스키', exact: true }).click();
   await sheet(a).getByRole('button', { name: '출발하기', exact: true }).click();
   await until(a, () => window.__WORLDS_TEST__.slope()?.startedAt);
   await a.evaluate(() => window.__WORLDS_TEST__.view(0, .22));
   await drive(a, [a], 'ArrowRight', 'ArrowDown');
-  await a.evaluate(() => window.__WORLDS_TEST__.view(Math.PI, .22));
+  await a.keyboard.press('e');
+  await until(a, () => !window.__WORLDS_TEST__.slope());
+  await a.evaluate(p => window.__WORLDS_TEST__.teleport(p.x, p.z), SLOPE.start);
+  await enterStation(a, false);
+  step('steer both bends to the runout');
+  await sheet(a).getByRole('button', { name: '스키', exact: true }).click();
+  await sheet(a).getByRole('button', { name: '출발하기', exact: true }).click();
   await steerToRunout(a);
   await action(a, /다시 타기/).click();
   await enterStation(a, false);
   check('a successful finish offers the return trip to the station', await sheet(a).isVisible());
+  step('local steering prediction');
+  await checkLocalSteering(a);
   check('no uncaught browser errors', !errors.length, errors.join(' | '));
 } catch (err) {
   check('slope scenario: ' + currentStep(), false, String(err.stack || err));

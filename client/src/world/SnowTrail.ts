@@ -157,7 +157,16 @@ export class SnowTrail {
       this.signs.push(face);
       this.group.add(face);
     };
+    // From the plaza the trail turns to the visitor's right (world west).
     postSign('겨울 슬로프 ↗', 8, 12, Math.atan2(-8, -12), 2.75);
+    postSign('↶ 슬로프 출발대', 3, 64, Math.atan2(-9, -7), 2.8);
+    // Painted wayposts remain legible when winter weather covers the dirt path.
+    for (const [x, z] of [[-5.5, 24], [-12, 40], [-9, 56], [7.8, 52], [11.2, 42]]) {
+      const ground = field.surfaceHeight(x, z);
+      p.box(x, ground + .51, z, .17, 1.02, .17, TIMBER);
+      p.box(x, ground + .92, z, .18, .19, .18, PINE);
+      p.box(x, ground + .78, z, .18, .07, .18, CREAM);
+    }
     postSign('겨울 슬로프', start.x - 4.6, start.z - 1.7, Math.PI, 3.3);
     postSign('출발대로', end.x + 5.6, end.z + 1.8, Math.PI, 2.65);
 

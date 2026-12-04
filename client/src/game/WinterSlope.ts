@@ -1,4 +1,4 @@
-import { SLOPE, dismountPose, ridePose, type Direction, type SlopeAction, type SlopeEnd, type SlopeGear, type SlopeRide } from '../../../shared/protocol';
+import { SLOPE, dismountPose, ridePose, slopeSeat, steerRide, type Direction, type SlopeAction, type SlopeEnd, type SlopeGear, type SlopeRide } from '../../../shared/protocol';
 import { SlopeRuns } from '../../../shared/slopeRuns';
 import type { PlayerController } from '../entities/PlayerController';
 import type { NetClient } from '../net/NetClient';
@@ -21,6 +21,8 @@ export class WinterSlope {
   private clockOffset = 0;
   private direction: Direction = 0;
   private pace: Direction = 0;
+  private predicted: (SlopeRide & { inputSeq: number }) | null = null;
+  private correction: { x: number; z: number; yaw: number; at: number } | null = null;
 
   constructor(private readonly player: PlayerController, private readonly rig: CameraRig, private readonly net: NetClient | null,
     private readonly onReturn: () => void) {
@@ -38,6 +40,7 @@ export class WinterSlope {
 
   private receive(rides: SlopeRide[], now: number, ends: SlopeEnd[] = []) {
     const previous = this.mine;
+    const before = previous && this.predicted ? this.displayedSeat(previous, performance.now() + this.clockOffset) : null;
     this.clockOffset = now - performance.now();
     this.rides = rides;
     this.riders.clear();
@@ -46,6 +49,13 @@ export class WinterSlope {
       if (ride.passenger) this.riders.set(ride.passenger, ride);
     }
     const mine = this.mine;
+    if (!mine || mine.driver !== this.me || mine.startedAt !== previous?.startedAt) {
+      this.predicted = this.correction = null;
+    } else if (this.predicted && before && (mine.inputSeq ?? 0) >= this.predicted.inputSeq) {
+      const anchor = ridePose(mine, now);
+      this.correction = { x: before.x - anchor.x, z: before.z - anchor.z, yaw: before.yaw - anchor.yaw, at: now };
+      this.predicted = null;
+    }
     if (!mine && previous) {
       const end = ends.find(e => e.ride.driver === this.me || e.ride.passenger === this.me);
       const passenger = previous.passenger === this.me;
@@ -117,7 +127,8 @@ export class WinterSlope {
         ? mine.gear === 'sled' ? mine.passenger ? '친구가 뒷자리에 앉았어요.' : '혼자 출발하거나 뒷자리에 탈 친구를 기다려요.' : '준비되면 출발하세요.'
         : mine.name + ' 님과 함께 출발을 기다려요.'));
       if (driver) this.body.append(
-        el('p', '', '좌우로 눌러 방향을 잡고 손을 떼면 그 방향으로 계속 가요. 위로 가속하고 아래로 감속해요.'),
+        el('p', '', '좌우를 살짝 눌러 방향을 잡아요. 손을 떼면 그 방향으로 계속 가요.'),
+        el('p', '', '내려갈수록 빨라져요. 위로 누르면 더 빨라지고, 아래로 누르면 속도를 줄여요.'),
         el('p', '', '양쪽 깃발 사이로 내려가세요. 깃발 밖으로 나가면 출발대로 돌아와요.'),
         button('출발하기', 'primary', () => this.send({ op: 'start' })),
       );
@@ -139,18 +150,43 @@ export class WinterSlope {
 
   // Riding avatars, including a remote companion, are one rigid assembly.
   // Sampling both seats at this frame's time keeps them on the same sled.
+  private displayedSeat(ride: SlopeRide, now: number, rear = false) {
+    const local = ride.driver === this.me;
+    const displayed = local ? this.predicted ?? ride : ride;
+    const correction = local && this.correction;
+    if (correction) {
+      const weight = 1 - Math.max(0, now - correction.at) / 120;
+      if (weight > 0) {
+        const center = ridePose(displayed, now);
+        return slopeSeat(center.x + weight * correction.x, center.z + weight * correction.z, center.yaw + weight * correction.yaw, rear);
+      }
+      this.correction = null;
+    }
+    return ridePose(displayed, now, rear);
+  }
+
   poseFor(id: string) {
     const ride = this.riders.get(id);
     if (!ride) return null;
     const rear = id === ride.passenger;
-    return { ...ridePose(ride, this.frameTime, rear), gear: rear ? 'passenger' as const : ride.gear };
+    return { ...this.displayedSeat(ride, this.frameTime, rear), gear: rear ? 'passenger' as const : ride.gear };
   }
 
   private steer(direction: Direction, pace: Direction) {
     if (this.direction === direction && this.pace === pace) return;
     this.direction = direction;
     this.pace = pace;
-    this.send({ op: 'steer', direction, pace });
+    const mine = this.mine;
+    if (this.net && mine?.driver === this.me && mine.startedAt !== null && mine.inputSeq !== undefined) {
+      // Keep the latest local path across coalesced server snapshots. Both seats
+      // on this screen sample it until the server acknowledges that input.
+      const predicted = this.predicted ?? { ...mine, inputSeq: mine.inputSeq };
+      const inputSeq = predicted.inputSeq + 1;
+      steerRide(predicted, direction, pace, performance.now() + this.clockOffset);
+      predicted.inputSeq = inputSeq;
+      this.predicted = predicted;
+      this.send({ op: 'steer', direction, pace, inputSeq });
+    } else this.send({ op: 'steer', direction, pace });
   }
 
   releaseControls() { this.steer(0, 0); }
@@ -161,15 +197,19 @@ export class WinterSlope {
     const ride = this.mine;
     if (!ride) return false;
     const passenger = this.me === ride.passenger;
-    const pose = ridePose(ride, now, passenger);
-    this.player.rideAt(pose.x, pose.z, pose.yaw, passenger ? 'passenger' : ride.gear, dt, elapsed);
     const ends = this.solo?.advance(now);
-    if (ends?.length) this.receive([], now, ends);
-    else if (!passenger && ride.startedAt !== null) {
+    if (ends?.length) {
+      this.receive([], now, ends);
+      return true;
+    }
+    if (!passenger && ride.startedAt !== null) {
       // The piste runs along Z. Orbiting to the other side reverses screen-right's X component.
       const screenRight = Math.cos(this.rig.yaw) < 0 ? -1 : 1;
       this.steer(axis(move.x * screenRight), axis(move.y));
     }
+    if (!this.mine) return true;
+    const pose = this.displayedSeat(this.mine, now, passenger);
+    this.player.rideAt(pose.x, pose.z, pose.yaw, passenger ? 'passenger' : ride.gear, dt, elapsed);
     return true;
   }
 

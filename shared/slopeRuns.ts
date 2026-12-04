@@ -1,4 +1,4 @@
-import { SLOPE, rideFinishAt, ridePath, type SlopeAction, type SlopeEnd, type SlopeRide } from './slope.js';
+import { SLOPE, rideFinishAt, ridePath, steerRide, type SlopeAction, type SlopeEnd, type SlopeRide } from './slope.js';
 
 /** Ephemeral seating, like campfire logs. Keys are connection IDs, never account IDs. */
 export class SlopeRuns {
@@ -25,14 +25,12 @@ export class SlopeRuns {
     if (action.op === 'steer') {
       if (!ride || ride.driver !== id || ride.startedAt === null) return false;
       const pace = action.pace ?? 0;
-      if (ride.direction === action.direction && ride.pace === pace) return false;
-      const path = ridePath(ride, now);
-      ride.offset = path.x - SLOPE.start.x;
-      ride.elapsedMs = path.elapsedMs;
-      ride.tangent = path.tangent;
-      ride.steeredAt = now;
-      ride.direction = action.direction;
-      ride.pace = pace;
+      if (action.inputSeq !== undefined) {
+        if (action.inputSeq <= (ride.inputSeq ?? 0)) return false;
+        ride.inputSeq = action.inputSeq;
+      }
+      if (ride.direction === action.direction && ride.pace === pace) return action.inputSeq !== undefined;
+      steerRide(ride, action.direction, pace, now);
       return true;
     }
     if (action.op === 'start') {
@@ -49,7 +47,7 @@ export class SlopeRuns {
     }
     if (action.op !== 'equip') return false;
     const offset = { sled: -2.4, skis: 0, board: 2.4 }[action.gear];
-    this.rides.set(id, { driver: id, name, passenger: null, gear: action.gear, startedAt: null, steeredAt: now, offset, direction: 0, elapsedMs: 0, pace: 0 });
+    this.rides.set(id, { driver: id, name, passenger: null, gear: action.gear, startedAt: null, steeredAt: now, offset, direction: 0, elapsedMs: 0, pace: 0, inputSeq: 0 });
     return true;
   }
 

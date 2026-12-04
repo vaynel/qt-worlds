@@ -54,8 +54,22 @@ test('a passenger may dismount without ending the driver’s ride; disconnect fr
   assert.ok(act('a', { op: 'equip', gear: 'skis' }));
   assert.equal(slopes.rides.size, 2);
   for (const bad of [{ op: 'steer', direction: 42 }, { op: 'steer', direction: 1, pace: 2 },
+    { op: 'steer', direction: 1, inputSeq: -1 }, { op: 'steer', direction: 1, inputSeq: 1.5 },
     { op: 'equip', gear: 'chair' }, { op: 'join', driver: '' }])
     assert.equal(parseClientMessage(JSON.stringify({ t: 'slope', ...bad })), null);
+});
+
+test('an older turn cannot overwrite the latest release', () => {
+  const runs = new SlopeRuns();
+  const act = (action, now) => runs.act('rider', 'rider', SLOPE.start, action, now);
+  act({ op: 'equip', gear: 'skis' }, 0);
+  act({ op: 'start' }, 0);
+  assert.ok(act({ op: 'steer', direction: 0, inputSeq: 2 }, 100), 'release is acknowledged even if already neutral');
+  assert.equal(act({ op: 'steer', direction: 1, inputSeq: 1 }, 200), false);
+  assert.equal(act({ op: 'steer', direction: 1, inputSeq: 2 }, 300), false);
+  const ride = runs.forRider('rider');
+  assert.equal(ride.inputSeq, 2);
+  assert.equal(ridePose(ride, 500).yaw, 0);
 });
 
 test('the flag line itself is safe, and a delayed tick catches a missed bend before the runout', () => {
@@ -125,6 +139,32 @@ test('releasing a turn holds its heading, with the passenger still seated behind
   }
 });
 
+test('every mount responds to a short press and can reverse a hard turn within a third of a second', () => {
+  for (const gear of Object.keys(SLOPE_SECONDS)) {
+    for (const pace of [-1, 0, 1]) {
+      const runs = new SlopeRuns();
+      const act = (action, now = 0) => runs.act('driver', 'driver', SLOPE.start, action, now);
+      act({ op: 'equip', gear });
+      act({ op: 'start' });
+      act({ op: 'steer', direction: 1, pace });
+      const ride = runs.forRider('driver');
+      assert.ok(ridePose(ride, 200).yaw > .2, gear + ' responds even to a short press');
+      const turning = ridePose(ride, 700);
+      assert.ok(turning.yaw > .65);
+      const oppositePace = pace === 1 ? -1 : 1;
+      assert.ok(act({ op: 'steer', direction: -1, pace: oppositePace }, 700));
+      const reversed = ridePose(ride, 700);
+      assert.ok(Math.hypot(reversed.x - turning.x, reversed.z - turning.z) < .00001);
+      assert.ok(Math.abs(reversed.yaw - turning.yaw) < .00001, 'changing direction preserves orientation at the input instant');
+      assert.ok(ridePose(ride, 1030).yaw < -.04, 'the opposing press crosses through straight ahead');
+      const left = ridePose(ride, 1100);
+      assert.ok(act({ op: 'steer', direction: 0, pace: 0 }, 1100));
+      const coast = ridePose(ride, 1400);
+      assert.ok(Math.abs(coast.yaw - left.yaw) < .00001 && coast.x < left.x);
+    }
+  }
+});
+
 test('a rider who steers both bends reaches the runout exactly once with every mount', () => {
   for (const gear of Object.keys(SLOPE_SECONDS)) {
     const runs = new SlopeRuns();
@@ -134,15 +174,26 @@ test('a rider who steers both bends reaches the runout exactly once with every m
     const ride = runs.forRider('rider');
     const duration = SLOPE_SECONDS[gear] * 1000;
     const turns = new Set();
+    const distances = [];
+    let previousZ = SLOPE.start.z;
     for (let now = 0; now < duration; now += 100) {
       assert.deepEqual(runs.advance(now), [], 'the rider stays within the flags');
       const { x, z, yaw } = ridePose(ride, now);
+      if (now > 0 && now % 1000 === 0) {
+        distances.push(z - previousZ);
+        previousZ = z;
+      }
       const lookAhead = 10;
       const difference = (slopeCenter(z + lookAhead) - x) / lookAhead - Math.tan(yaw);
       const direction = Math.abs(difference) > .05 ? Math.sign(difference) : 0;
       if (direction !== 0) turns.add(direction);
       act({ op: 'steer', direction }, now);
     }
+    const first = distances[0], middle = distances[Math.floor(distances.length / 2)], last = distances.at(-1);
+    assert.ok(first > 0 && middle > first * 1.2 && last > middle * 1.12,
+      gear + ' neutral downhill metres per second: ' + [first, middle, last].map(v => v.toFixed(2)).join(', '));
+    assert.ok(distances.every((distance, i) => i === 0 || distance > distances[i - 1]),
+      gear + ' gains speed throughout the descent with the pace keys released');
     assert.deepEqual([...turns].sort(), [-1, 1]);
     assert.ok(Math.abs(ridePose(ride, duration).z - SLOPE.end.z) < .001);
     assert.deepEqual(runs.advance(duration).map(outcome => outcome.reason), ['finished']);
