@@ -49,9 +49,28 @@ test('midnight clears the board and delayed writes or retries from yesterday can
   assert.equal(board.write(1, { ...old, day: fresh.day }).version, 1);
 });
 
+test('a saved 512×256 slate keeps its coordinates and receipts when drawing in the new rows', t => {
+  const { board, db, day, stroke, service } = setup(t);
+  const original = stroke('old-line', [[60, 200], [120, 200]]);
+  const drawn = board.write(1, original);
+  const previousBytes = 512 * 256 / 8;
+  const oldPixels = Buffer.from(drawn.pixels, 'base64').subarray(0, previousBytes);
+  db.prepare('UPDATE chalkboards SET pixels=? WHERE day=?').run(oldPixels, day);
+  const expanded = service().read();
+  assert.equal(expanded.version, drawn.version);
+  assert.equal(Buffer.from(expanded.pixels, 'base64').length, CHALKBOARD_BYTES);
+  assert.ok(lit(expanded, 90, 200));
+  assert.equal(lit(expanded, 90, 350), false);
+  const bottom = board.write(2, stroke('new-line', [[90, 350], [120, 350]]));
+  assert.ok(lit(bottom, 90, 200) && lit(bottom, 90, 350));
+  const erased = board.write(2, stroke('erase-old', [[90, 200]], 'eraser'));
+  assert.deepEqual(board.write(1, original), erased);
+  assert.ok(!lit(erased, 90, 200) && lit(erased, 60, 200) && lit(erased, 90, 350));
+});
+
 test('rejects out-of-bounds, oversized and unstamped input without changing the shared slate', t => {
   const { board, stroke } = setup(t);
-  for (const points of [[], [[-1, 0]], [[0, 256]], [[512, 255]], [[2.4, 0]], [[null, 0]],
+  for (const points of [[], [[-1, 0]], [[0, CHALKBOARD.height]], [[CHALKBOARD.width, 255]], [[2.4, 0]], [[null, 0]],
     Array(129).fill([0, 0]), [[0, 0], [511, 0], [0, 0], [511, 0]]]) {
     assert.throws(() => board.write(1, stroke('bad', points)), { code: 'chalk_stroke' });
   }

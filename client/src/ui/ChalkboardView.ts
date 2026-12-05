@@ -42,8 +42,8 @@ export class ChalkboardView {
     header.append(el('h2', 'book-title', '오늘의 칠판 방명록'), button('닫기', 'ghost', () => this.modal.close()));
     this.message.setAttribute('role', 'status');
     const tools = el('div', 'chalkboard-tools');
-    tools.append(this.chalk, this.eraser, this.login);
-    this.modal.sheet.append(header, this.date, this.canvas, tools,
+    tools.append(this.chalk, this.eraser, this.login, this.date);
+    this.modal.sheet.append(header, this.canvas, tools,
       el('p', 'chalkboard-note', '서로의 그림도 지울 수 있어요. 한국 시간 자정에 새 칠판이 열려요.'), this.message);
     this.select('chalk');
     this.canvas.addEventListener('pointerdown', event => {

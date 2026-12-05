@@ -19,8 +19,14 @@ export class ChalkboardService {
   }
 
   private row(day: string): BoardRow {
-    return (this.db.prepare('SELECT revision, pixels FROM chalkboards WHERE day = ?').get(day) as BoardRow | undefined)
-      ?? { revision: 0, pixels: Buffer.alloc(CHALKBOARD_BYTES) };
+    const row = this.db.prepare('SELECT revision, pixels FROM chalkboards WHERE day = ?').get(day) as BoardRow | undefined;
+    if (!row) return { revision: 0, pixels: Buffer.alloc(CHALKBOARD_BYTES) };
+    if (row.pixels.length < CHALKBOARD_BYTES) {
+      const pixels = Buffer.alloc(CHALKBOARD_BYTES);
+      row.pixels.copy(pixels);
+      return { revision: row.revision, pixels };
+    }
+    return row;
   }
 
   read(knownDay?: string | null, version?: string | null): ChalkState {

@@ -1,9 +1,10 @@
 // Daily guestbook: independent browsers draw on the same surface and erase only the touched pixels.
 import {
   check, currentStep, desktop, dropDb, freshDb, join, launch, loginJoin, mobile,
-  startServer, step, stopAll, summary, until, waitHttp,
+  startServer, step, stopAll, summary, teleport, until, waitHttp,
 } from './lib/harness.mjs';
 import { openDb } from '../../server/dist/server/src/db.js';
+import { CHALKBOARD } from '../../server/dist/shared/chalkboard.js';
 
 const port = Number(process.env.TEST_SERVER_PORT ?? 5184);
 const base = 'http://127.0.0.1:' + port + '/';
@@ -70,12 +71,30 @@ try {
   browser = await launch();
   const desk = await browser.newContext(desktop);
   const phone = await browser.newContext({ ...mobile, deviceScaleFactor: 1 });
+  for (const context of [desk, phone])
+    await context.addInitScript(() => localStorage.setItem('worlds.graphics.quality', 'saver'));
   const a = await desk.newPage(), b = await phone.newPage();
   const errors = [];
   for (const page of [a, b]) page.on('pageerror', e => errors.push(e.message));
   step('plaza board');
   await Promise.all([loginJoin(a, base, 'chalk-a', '분필하나', query), join(b, base, '칠판손님', query)]);
+  if (process.env.CHALKBOARD_WORLD_SHOT) {
+    await a.locator('#loading').waitFor({ state: 'detached' });
+    await a.screenshot({ path: process.env.CHALKBOARD_WORLD_SHOT });
+  }
+  await teleport(a, { x: CHALKBOARD.x + 2, z: CHALKBOARD.z + CHALKBOARD.faceWidth / 2 });
   await Promise.all([openBoard(a, false), openBoard(b, true)]);
+  check('the slate opens from its far end', await a.locator(surface).isVisible());
+  const bounds = page => page.locator(surface).evaluate(node => {
+    const sheet = node.closest('.sheet');
+    const face = node.getBoundingClientRect();
+    const tools = sheet.querySelector('.chalkboard-tools').getBoundingClientRect();
+    return { width: node.clientWidth, height: node.clientHeight, fits: sheet.scrollWidth <= sheet.clientWidth &&
+      face.left >= 0 && face.right <= innerWidth && face.top >= 0 && face.bottom <= innerHeight && tools.bottom <= innerHeight };
+  });
+  const [large, small] = await Promise.all([bounds(a), bounds(b)]);
+  check('larger desktop and portrait drawing areas fit together with their tools',
+    large.width > 720 && small.height >= 250 && large.fits && small.fits, JSON.stringify({ large, small }));
   const surfaceState = async () => (await a.request.get(base + 'api/chalkboard')).json();
   const blank = await surfaceState();
   check('public board carries just the date, version and anonymous drawing',
@@ -88,6 +107,12 @@ try {
   await stroke(a, [.2, .35], [.8, .35]);
   await seeInk(b, [[.3, .35, true], [.5, .35, true], [.7, .35, true]]);
   check('a guest sees a desktop member’s stroke without reopening', true);
+  await b.setViewportSize({ width: 844, height: 390 });
+  await until(b, () => Math.abs(parseFloat(document.documentElement.style.getPropertyValue('--vvh')) - innerHeight) < 2);
+  const landscape = await bounds(b);
+  check('landscape phone keeps the canvas and tools in view', landscape.fits && landscape.height > 250, JSON.stringify(landscape));
+  if (process.env.CHALKBOARD_LAND_SHOT) await b.screenshot({ path: process.env.CHALKBOARD_LAND_SHOT });
+  await b.setViewportSize(mobile.viewport);
 
   step('shared eraser');
   await loginJoin(b, base, 'chalk-b', '분필둘', query);
@@ -108,6 +133,7 @@ try {
   const merged = [...partialLine, [.4, .60, true], [.4, .80, true]];
   await Promise.all([seeInk(a, merged), seeInk(b, merged)]);
   if (process.env.CHALKBOARD_SHOT) await a.screenshot({ path: process.env.CHALKBOARD_SHOT });
+  if (process.env.CHALKBOARD_PHONE_SHOT) await b.screenshot({ path: process.env.CHALKBOARD_PHONE_SHOT });
   check('concurrent marks from desktop and phone reach both boards', true);
 
   step('reopen and consent');

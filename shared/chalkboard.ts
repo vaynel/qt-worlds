@@ -1,6 +1,8 @@
 // The board is a single daily drawing. Coordinates are always in board pixels,
 // independent of the size of the sheet or the texture in the plaza.
-export const CHALKBOARD = { x: -7, z: 0, reach: 3.1, width: 512, height: 256 } as const;
+// Keep the original row stride so older clients and saved drawings use the
+// same coordinates. The larger slate adds writable rows beneath them.
+export const CHALKBOARD = { x: -7, z: 0, reach: 2.6, faceWidth: 5.6, width: 512, height: 384 } as const;
 export const CHALKBOARD_BYTES = CHALKBOARD.width * CHALKBOARD.height / 8;
 export const CHALK_MAX_POINTS = 128;
 // A single straight edge can span the full width of the slate.

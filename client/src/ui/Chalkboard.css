@@ -1,9 +1,12 @@
-/* Plaza chalkboard. The drawing surface keeps the same coordinates on touch and desktop. */
-.chalkboard-sheet {
-  width: min(720px, 100%);
-  padding: 16px;
+/* Keep the whole slate and its tools in reach, including on a rotated phone. */
+.overlay.chalkboard-overlay { padding: clamp(4px, 1vw, 12px); }
+.sheet.chalkboard-sheet {
+  width: min(100%, 1120px, calc((var(--vvh, 100dvh) - 148px) * 1.33333 + 28px));
+  max-height: 100%;
+  padding: clamp(8px, 1vw, 14px);
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   align-content: start;
 }
 .chalkboard-sheet .book-top { padding: 0; }
@@ -11,14 +14,31 @@
   display: block;
   width: 100%;
   height: auto;
-  border: 5px solid #9f7956;
-  box-sizing: content-box;
-  max-width: calc(100% - 10px);
+  border: 4px solid #9f7956;
   border-radius: 3px;
   background-color: #233f39;
   touch-action: none;
   cursor: crosshair;
 }
-.chalkboard-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chalkboard-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chalkboard-tools button { min-height: 44px; }
 .chalkboard-tools button[aria-pressed="true"] { background: #31584a; color: white; }
 .chalkboard-sheet .chalkboard-note { margin: 0; font-size: .86rem; color: var(--ink-soft); }
+.chalkboard-tools .chalkboard-note { margin-inline-start: auto; }
+.chalkboard-sheet [role="status"]:empty { display: none; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .sheet.chalkboard-sheet {
+    width: min(100%, calc((var(--vvh, 100dvh) - 76px) * 1.33333 + 214px));
+    grid-template-columns: minmax(0, 1fr) 182px;
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+  }
+  .chalkboard-sheet .book-top { grid-column: 1 / -1; }
+  .chalkboard-sheet canvas {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+    justify-self: center;
+    max-width: calc((var(--vvh, 100dvh) - 84px) * 1.33333);
+  }
+  .chalkboard-tools .chalkboard-note { flex-basis: 100%; }
+}

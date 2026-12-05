@@ -263,7 +263,8 @@ export class Game {
     } else if (params.get('at') === 'worship') {
       start = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius, yaw: 0 };
     } else if (params.get('at') === 'chalkboard') {
-      start = { x: CHALKBOARD.x + 2.4, z: CHALKBOARD.z, yaw: Math.PI / 2 };
+      // Approach at an angle so the plaza's central sign is clear of the slate.
+      start = { x: CHALKBOARD.x + 2.1, z: CHALKBOARD.z + 1.5, yaw: Math.atan2(2.1, 1.5) };
     } else if (at && at.id !== 'plaza') {
       // Stand on the plaza-facing side, looking at the landmark.
       const dx = -at.x;
@@ -693,7 +694,7 @@ export class Game {
   private nearChalkboard() {
     const p = this.player.position;
     return this.player.seat < 0 && !this.inLibrary && !this.inCloset &&
-      Math.hypot(p.x - CHALKBOARD.x, p.z - CHALKBOARD.z) <= CHALKBOARD.reach;
+      Math.hypot(p.x - CHALKBOARD.x, Math.max(0, Math.abs(p.z - CHALKBOARD.z) - CHALKBOARD.faceWidth / 2)) <= CHALKBOARD.reach;
   }
 
   private tapChalkboard(x: number, y: number) {

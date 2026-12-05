@@ -6,7 +6,9 @@ import { UI_FONT } from './labels';
 /** A framed slate on two wooden legs, turned towards the plaza basin. */
 export class PlazaChalkboard {
   readonly group = new THREE.Group();
-  readonly colliders = [-1.6, -0.8, 0, 0.8, 1.6].map(offset => ({ x: CHALKBOARD.x, z: CHALKBOARD.z + offset, r: 0.43 }));
+  readonly colliders = Array.from({ length: 7 }, (_, i) => ({
+    x: CHALKBOARD.x, z: CHALKBOARD.z + (i - 3) * 0.83, r: 0.46,
+  }));
   readonly texture: THREE.CanvasTexture;
 
   constructor(surface: HTMLCanvasElement, ground: number) {
@@ -22,18 +24,21 @@ export class PlazaChalkboard {
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       pieces.push(geo);
     };
-    box(0, 1.66, 0, 3.96, 2.10, 0.16, 0x865c43);
-    for (const x of [-1.70, 1.70]) box(x, 0.56, 0, 0.13, 1.12, 0.15, 0x77503b);
-    box(0, 0.68, 0.11, 4.04, 0.09, 0.28, 0xba8d66);
-    box(-1.46, 0.75, 0.15, 0.23, 0.045, 0.06, 0xfff7dc);
-    box(1.39, 0.78, 0.15, 0.30, 0.10, 0.09, 0x475652);
+    const width = CHALKBOARD.faceWidth;
+    const height = width * CHALKBOARD.height / CHALKBOARD.width;
+    const bottom = 0.69, center = bottom + height / 2;
+    box(0, center, 0, width + 0.22, height + 0.22, 0.18, 0x865c43);
+    for (const x of [-width * 0.43, width * 0.43]) box(x, 0.42, 0, 0.17, 0.84, 0.18, 0x77503b);
+    box(0, bottom - 0.05, 0.11, width + 0.33, 0.09, 0.32, 0xba8d66);
+    box(-width * 0.38, bottom + 0.02, 0.18, 0.23, 0.045, 0.06, 0xfff7dc);
+    box(width * 0.38, bottom + 0.05, 0.18, 0.30, 0.10, 0.09, 0x475652);
     const frame = new THREE.Mesh(mergeGeometries(pieces), new THREE.MeshLambertMaterial({ vertexColors: true }));
     for (const part of pieces) part.dispose();
     this.group.add(frame);
     this.texture = new THREE.CanvasTexture(surface);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(3.76, 1.88), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false }));
-    face.position.set(0, 1.66, 0.085);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false }));
+    face.position.set(0, center, 0.095);
     this.group.add(face);
     const label = document.createElement('canvas');
     label.width = 512;
@@ -48,8 +53,8 @@ export class PlazaChalkboard {
     ctx.fillText('오늘의 칠판 방명록', 256, 39);
     const signMap = new THREE.CanvasTexture(label);
     signMap.colorSpace = THREE.SRGBColorSpace;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.27, 0.32), new THREE.MeshBasicMaterial({ map: signMap, toneMapped: false }));
-    sign.position.set(0, 2.83, 0.085);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.38), new THREE.MeshBasicMaterial({ map: signMap, toneMapped: false }));
+    sign.position.set(0, bottom + height + 0.23, 0.095);
     this.group.add(sign);
   }
 
