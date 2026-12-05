@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">QT 월드</string>
+    <string name="asset_statements" translatable="false">[{
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {\"namespace\": \"web\", \"site\": \"https://qt.log2u.me\"}
+    }]</string>
+</resources>

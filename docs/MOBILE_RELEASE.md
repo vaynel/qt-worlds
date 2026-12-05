@@ -2,7 +2,7 @@
 
 웹 배포본의 매니페스트, 192·512픽셀 아이콘과 마스크용 아이콘, 서비스 워커, 개인정보처리방침과 이용약관이 모두 HTTP 200으로 응답했다. 아이콘 크기도 선언과 일치했다.
 
-첫 목표는 안드로이드폰과 아이폰으로 같은 월드에 들어가 서로의 아바타를 보고, 다른 앱을 다녀와도 모닥불에서 다시 만나는 것이다. 아래 1단계는 스토어 계정 결제 전에 할 수 있다. 앱 프로젝트 생성, 배포용 식별자 등록, 서명과 스토어 업로드는 후속 작업이다.
+첫 목표는 안드로이드폰과 아이폰으로 같은 월드에 들어가 서로의 아바타를 보고, 다른 앱을 다녀와도 모닥불에서 다시 만나는 것이다. 1단계의 웹 앱 확인과 안드로이드 개발 APK 설치는 스토어 계정 결제 전에 할 수 있다. iOS 앱 프로젝트 생성과 양쪽 스토어 등록은 후속 작업이다.
 
 ## 1. 두 기기에서 오늘 확인할 것
 
@@ -32,7 +32,23 @@ xcrun simctl list devices available
 
 웹은 이미 독립 실행용 [매니페스트](../client/public/manifest.json), 일반·마스크용 아이콘, [서비스 워커](../client/sw/sw.js)를 갖췄다. 현재 [HTTP 요청](../client/src/net/api.ts)은 같은 출처의 쿠키로 인증하며, [실시간 연결](../client/src/net/NetClient.ts)은 현재 호스트의 `/ws`에 연결한다. 앱에서도 기존 계정과 웹 이용자가 같은 월드를 공유해야 한다.
 
-**Android · Trusted Web Activity(TWA).** Bubblewrap으로 기존 `https://qt.log2u.me/manifest.json`을 읽어 패키지를 생성하는 방식을 권한다. 브라우저가 기존 도메인에서 월드를 열므로 첫 시험부터 웹 로그인, 쿠키, WebSocket을 이용할 수 있다. 패키지 이름을 정한 뒤 로컬 Android SDK로 APK를 빌드해 테스트폰에 설치한다. 사이트와 앱 연결 검증 전에는 브라우저 주소 표시줄이 나타날 수 있다. 전체 화면 검증에는 사이트의 `/.well-known/assetlinks.json`에 실제 설치본의 패키지 이름과 서명 인증서 SHA-256 지문이 필요하다. 개발 서명은 테스트 도메인에서 검증하고, Play 배포본에는 Play Console에 표시된 **앱 서명 인증서**를 사용한다. [Chrome TWA 시작 가이드](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start) · [Android Digital Asset Links](https://developer.android.com/training/app-links/configure-assetlinks)
+### Android 개발 APK
+
+[안드로이드 프로젝트](../android)는 Google의 Android Browser Helper로 기기의 브라우저에서 월드 입구(`https://qt.log2u.me/`)를 연다. 홈 아이콘으로 시작하며 외부 링크는 휴대폰의 브라우저에서 처리한다. 웹 버전과 같은 주소로 접속하므로 같은 브라우저 프로필을 사용하면 기존 로그인과 월드가 이어진다. 첫 실기기 테스트에는 Android 7.0 이상 테스트폰과 TWA를 지원하는 최신 브라우저를 사용한다. [Android Browser Helper](https://github.com/GoogleChrome/android-browser-helper) · [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/overview)
+
+1. JDK 17과 Android SDK를 준비한다. Android Studio의 SDK Manager에서 Android SDK Platform 36, Build-Tools 35.0.0, Platform-Tools를 설치한다. 터미널 빌드에서는 `ANDROID_HOME`에 SDK 경로를 지정하거나 Android Studio에서 [android](../android) 폴더를 프로젝트로 연다.
+2. 저장소 루트에서 아래 명령을 실행하면 `android/app/build/outputs/apk/debug/app-debug.apk`가 생긴다. USB 디버깅을 켠 기기 한 대를 연결하고 폰에서 연결을 승인한 뒤 설치한다.
+
+```sh
+cd android
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+3. 앱 목록에서 **QT 월드**를 열고 손님으로 입장한다. 브라우저 주소 표시줄이 보이는 개발 빌드에서도 월드가 열려야 한다. 다른 기기의 아바타, 휴대폰 가로 회전, 모닥불 마이크와 찬양을 확인한다. 구글 로그인을 선택해 월드로 돌아오는지, 앱을 바꿨다가 돌아와도 다시 연결되는지 실기기로 확인한다.
+4. 개발 빌드 ID는 `me.log2u.qt.worlds.debug`이고 출시 후보 ID는 `me.log2u.qt.worlds`이다. 전체 화면 TWA로 전환하려면 사이트의 `/.well-known/assetlinks.json`에 해당 패키지와 설치본의 서명 인증서 SHA-256 지문을 게시해야 한다. 개발 서명 검증은 테스트 도메인을 준비한 뒤 진행하고, 라이브에는 확정한 출시 ID와 Google Play의 **앱 서명 인증서** 지문을 사용한다. [Android Digital Asset Links](https://developer.android.com/training/app-links/configure-assetlinks)
+
+### iOS 개발 빌드
 
 **iOS · Xcode와 WebKit.** 첫 개발 빌드는 QT 월드 도메인을 여는 WKWebView에서 손님 입장, WebGL, 멀티플레이 복귀와 터치 조작을 검증한다. 시뮬레이터 다음에는 Xcode에서 무료 Apple Account의 Personal Team과 연결한 아이폰을 선택해 개발 서명으로 실행한다. TestFlight 배포에는 Apple Developer Program 등록이 필요하다. 스토어용 앱에서는 iOS의 시스템 인증과 마이크 권한 안내를 연결하고, 앱을 다시 열었을 때 월드로 돌아오는 동작까지 보여 준다. 단순 웹 포장에 관한 심사 지침 4.2도 이 과정에서 검토한다. [Apple 개발자 계정 안내](https://developer.apple.com/help/account/basics/about-your-developer-account) · [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#minimum-functionality)
 
