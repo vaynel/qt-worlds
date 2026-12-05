@@ -28,14 +28,14 @@ Line counts are approximate, as of 2026-11-13.
 | Path | Lines | Purpose |
 |---|---|---|
 | `main.ts` | 190 | Boot: entry screen → connect → `new Game`. Creates the `AudioEngine`, and sets the `tablet`/`phone-land`/`land-typing` body classes. |
-| `game/Game.ts` | 1,520 | **Hub.** Renderer and loop (`tick`), the three spaces (world / 골방 / library) and their transitions, HUD prompts, wiring of every view, test hooks (`installTestHooks`) and `publishDebug`. |
+| `game/Game.ts` | 1,520 | **Hub.** Renderer and loop (`tick`), the outdoor world and the library and their transitions, HUD prompts, wiring of every view, test hooks (`installTestHooks`) and `publishDebug`. |
 | `game/Social.ts` | 400 | Multiplayer glue: `NetClient` ↔ remote avatars, seats, campfire chat, voice. |
 | `game/Devotion.ts` | 210 | Today's word, the daily letter, meditation flow, 말씀 책. |
 | `game/Shop.ts`, `game/looks.ts`, `game/Photo.ts` | 260 / 90 / 100 | 나눔 소품 가게 client state; appearance helpers; 📸 photos from the WebGL canvas. |
 | `net/NetClient.ts` | 520 | The WebSocket client: hello/welcome, reconnects, message dispatch. |
 | `net/RemotePlayers.ts` | 360 | Interpolated remote avatars from snapshots. |
 | `net/api.ts` | 60 | `api<T>(method, path, body)`: a fetch wrapper (cookies, JSON, errors). |
-| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `Interior` (골방), `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees), `advent.ts` + `Christmas` (대림절 → 주현절 by KST date: the plaza tree, the Advent wreath, path string lights, the Star of Bethlehem), `Nativity` + `nativityStory.ts` + `nativityLayout.ts` (성탄 이야기 in biblical order, same window: Nazareth, Elizabeth's house, Bethlehem with the inn and the stable, the shepherds' field and the roads between them, built on entry and disposed after; the figures' places are a pure function of the KST time; tap/E opens `ui/NativityCard`; the sites are flattened and kept clear of trees all year in `Heightfield`/`ChunkManager`), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
+| `world/*` | ~3,800 | Terrain chunks (`ChunkManager`, `Heightfield`), `DayNight`, `Landmarks`, `Library` interior, `LanternField`, `ShopStall`, `NameTag`, `config.ts` (world layout). 서울 날씨: `Weather` (looks per kind, sky/light blend into `DayNight`, clouds, lightning, snow cover), `Particles` (GPU particle systems, one draw each), `Seasons` (KST season, blossom trees), `advent.ts` + `Christmas` (대림절 → 주현절 by KST date: the plaza tree, the Advent wreath, path string lights, the Star of Bethlehem), `Nativity` + `nativityStory.ts` + `nativityLayout.ts` (성탄 이야기 in biblical order, same window: Nazareth, Elizabeth's house, Bethlehem with the inn and the stable, the shepherds' field and the roads between them, built on entry and disposed after; the figures' places are a pure function of the KST time; tap/E opens `ui/NativityCard`; the sites are flattened and kept clear of trees all year in `Heightfield`/`ChunkManager`), `surface.ts` (shared shader uniforms: snow, wet, sway, foliage tints; interior window panes). |
 | `entities/*` | ~1,300 | `Avatar` (meshes and outfit textures), `PlayerController`, `Props`. |
 | `systems/*` | ~370 | `Input` (keyboard, touch joystick), `CameraRig`. |
 | `ui/LibraryView.ts` | 1,490 | Library sheets: bookcases, reader, writer, diary/photos, letters, 받은 편지 inbox, reports. |
@@ -58,7 +58,7 @@ Line counts are approximate, as of 2026-11-13.
 |---|---|---|
 | `index.ts` | 225 | Wiring: env, DB, services, `Api`, `Room`, static client, the `/health`, `/api`, `/ws` routing, timers (shop 1 s, push 1 min, sweep 1 h). |
 | `api.ts` | 960 | **Every HTTP route** (about 90) in one class, with rate limiters, calling services and then `room.*Changed()` fan-out. |
-| `Room.ts` | 840 | The realtime world: sockets, join, 12 Hz snapshots, seats (mats, logs, benches, desks), campfire chat, voice signalling, footprint sampling, day change. |
+| `Room.ts` | 840 | The realtime world: sockets, join, 12 Hz snapshots, seats (logs, benches, desks), campfire chat, voice signalling, footprint sampling, day change. |
 | `http.ts` | 470 | `sendJson`/`readJson`, `HttpError`, `RateLimiter`, request info (trusted proxies), `StaticClient` (gzip and brotli, cache headers), `securityHeaders` (CSP). |
 | `db.ts` | 450 | `openDb` (pragmas) and the **append-only `MIGRATIONS` array** (`PRAGMA user_version`). |
 | `auth.ts`, `account.ts` | 440 / 350 | Sessions, Google OIDC (plus the mock provider), nicknames, consent; export and 회원 탈퇴. |
@@ -77,7 +77,7 @@ Line counts are approximate, as of 2026-11-13.
 ### Shared (`shared/protocol.ts`, 1,030 lines)
 
 Wire types (`ClientMessage`, `ServerMessage`), `parseClientMessage` (server-side validation), world coordinates and
-seats (`CAMPFIRE`, `MATS`, `BENCH_SEATS`, `DESK_SEATS`, `LIBRARY_DOOR`, `seatSpot`), KST helpers (`kstDateOf`,
+seats (`CAMPFIRE`, `LOG_SEATS`, `BENCH_SEATS`, `DESK_SEATS`, `LIBRARY_DOOR`, `seatSpot`), KST helpers (`kstDateOf`,
 `kstTimeOf`, `kstDayNumber`, `seoulDate`), the shop catalogue and windows, library and letter types, `TERMS_VERSION`,
 and the PII detector. `shared/nativity.ts`: the 성탄 이야기 schedule by KST instant (scenes, notice windows, scripture
 cards, the daily-word plan slots), used by the client, the server and the tests. The server compiles both into `server/dist/shared/`.
@@ -89,7 +89,7 @@ cards, the daily-word plan slots), used by the client, the server and the tests.
   production-like server on 5196 (mock login, test mode, throwaway DB) with a fixed time of day, clear weather, a fixed
   season date, posed raw-protocol bots and the HUD hidden, captures 960×720 and writes 640×480 WebP (quality stepped
   down to ≤ 40 KB each; the set stays ≤ 200 KB). No frame shows emoji, because headless Chromium has no emoji font.
-  `ONLY=letter,closet,lanterns,campfire,library` redoes some of the images, and `KEEP_PNG=1` keeps the source PNGs in
+  `ONLY=letter,meditation,lanterns,campfire,library` redoes some of the images, and `KEEP_PNG=1` keeps the source PNGs in
   `docs/screenshots/`. The test hook `ownTag(false)` hides your own name tag for these frames.
 - `data/`: Bible text and curated verses, baked into the image.
 - `deploy/`: the deploy README, the nginx config and **example** env files only.
@@ -116,7 +116,7 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
 - **Realtime:** clients send `state` at most 12 Hz, only when something changed. `Room` validates the message
   (`parseClientMessage`, `TokenBucket`) and broadcasts snapshots at `SNAPSHOT_HZ = 12`. Seats, chat and voice
   signalling are separate messages.
-- **Spaces:** world, 골방 (per-player interior) and library (a shared interior). Players in another space are sent
+- **Spaces:** the outdoor world and the shared library interior. Players in another space are sent
   as hidden.
 - **Timers (server):** weather ≥ 15 min (MET Norway, outbound HTTPS to `api.met.no` only), shop clock 1 s, push scheduler 1 min, sweep 1 h (sessions, old chat, photos, stats older than 13 months), footprint
   sample 20 s, online-player sample 5 min (`WORLDS_STATS_SAMPLE_MS`), day change checked every tick (cheap arithmetic; it sends the new 오늘의 말씀 at 00:00 KST).
@@ -246,12 +246,12 @@ Which suite covers what:
 
 | Suite | Area |
 |---|---|
-| m2 | multiplayer, snapshots, mats, campfire chat, reconnect, day change |
-| m3 | 골방, 오늘의 말씀, meditation, word book |
+| m2 | multiplayer, snapshots, seats, campfire chat, reconnect, day change |
+| m3 | 오늘의 말씀, meditation, word book |
 | m41 | first-time guide (shown once per account/device, reopened from ⚙), name tags |
 | ob | picture guide (images, swipe/arrows/dots, 시작하기 on any card, sizes, ≤ 200 KB, SW precache) and the first-time coach tips (triggers, one at a time, never under a sheet or over the HUD, reset) |
 | m4 | accounts, groups, lanterns, production mode |
-| m5v / m52 / m53 / m54 | voice rooms; tablet chat layout and 골방 room UI; chat fold layouts; benches |
+| m5v / m52 / m53 / m54 | voice rooms; tablet chat layout; chat fold layouts; benches |
 | m51 | anonymous lanterns |
 | m6 | Web Push, PWA, offline |
 | rx | 🏮 내 등불 반응: 아멘/기록/기도 pushes, merged bursts, 15-min hold, per-kind prefs, anonymity, online toast vs push, live counts |
@@ -262,7 +262,7 @@ Which suite covers what:
 | m8 | 꾸미기, outfit reports, admin |
 | m9 | 나눔 소품 가게 |
 | m10 | HUD and sheets |
-| nw / p13 | no-overlap layout at every size (phone portrait/landscape, tablet, desktop), sheets, 골방; phone landscape in depth |
+| nw / p13 | no-overlap layout at every size (phone portrait/landscape, tablet, desktop), sheets; phone landscape in depth |
 | la / lb | library (books, desks, photos, 발자취, the photo viewer); letters, inbox, backups |
 | wx | 서울 날씨 (every kind: particles, fog, clouds, HUD, interiors), quality scaling, render on demand, seasons and Christmas, reduced motion, phone HUD |
 | xmas | 대림절과 성탄: the Advent → Christmas → afterglow timeline (other years too), wreath candles and label, tree topper, the Star of Bethlehem vs day/cloud/fog, bulbs by quality, render on demand, walks along every path (no colliders), tree/wreath colliders, the letter, phone HUD |

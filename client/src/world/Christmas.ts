@@ -36,11 +36,9 @@ const STAR_DIR = new THREE.Vector3(Math.sin(STAR_AZ) * Math.cos(STAR_EL), Math.s
 
 /** Path lights: which side of each path (+1 left of plaza→landmark, -1 right) and where they stop short of the landmark. */
 const PATHS: { id: LandmarkId; side: number; end: number }[] = [
-  { id: 'prayerGarden', side: 1, end: 12 },
   { id: 'campfire', side: -1, end: 9 },
   // The existing lamp posts stand on the +x side; the string runs on the other one.
   { id: 'lanternHill', side: 1, end: 15.5 },
-  { id: 'closet', side: -1, end: 8 },
   { id: 'library', side: 1, end: 8.5 },
 ];
 const PATH_START = 13.4;

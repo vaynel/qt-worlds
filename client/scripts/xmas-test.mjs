@@ -219,10 +219,11 @@ try {
   // ------------------------------------------------------------------ walking
   step('walk the paths');
   await at(D, '2026-12-20T20:00');
-  const targets = await D.evaluate(() => {
-    const L = { prayerGarden: { x: -52, z: -16, stop: 6 }, campfire: { x: 50, z: -12, stop: 6.5 }, lanternHill: { x: 6, z: -76, stop: 3 }, closet: { x: -40, z: 52, stop: 4.2 }, library: { x: -27, z: -45, stop: 6 } };
-    return L;
-  });
+  const targets = {
+    campfire: { x: 50, z: -12, stop: 6.5 },
+    lanternHill: { x: 6, z: -76, stop: 3 },
+    library: { x: -27, z: -45, stop: 6 },
+  };
   for (const [name, t] of Object.entries(targets)) {
     const len = Math.hypot(t.x, t.z);
     const start = { x: (t.x / len) * 12.5, z: (t.z / len) * 12.5 };
@@ -248,6 +249,7 @@ try {
   check("today's letter still arrives with the decorations up", letterOk, `${(await debug(D)).m3.letter}`);
 
   // ------------------------------------------------------------------ phone
+  await dctx.close();
   step('phone');
   const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const P = await pctx.newPage();

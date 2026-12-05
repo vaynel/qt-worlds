@@ -1,9 +1,10 @@
 // M2 multiplayer end-to-end test.
-// Starts its own server (port 5181) and client preview (port 5182), drives three
+// Starts its own server (port 5183) and client preview (port 5182), drives three
 // headless browser contexts plus raw WebSocket clients, then shuts everything down.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/m2-test.mjs
 import { chromium } from '@playwright/test';
-import { dropDb, freshDb } from './lib/harness.mjs';
+import { CAMPFIRE, BENCH_SEATS, PROTOCOL_VERSION } from '../../server/dist/shared/protocol.js';
+import { dropDb, freshDb, online, stop } from './lib/harness.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,13 +25,6 @@ const CLIENT_PORT = Number(process.env.TEST_CLIENT_PORT ?? 5182);
 const BASE = `http://127.0.0.1:${CLIENT_PORT}/`;
 const WS_URL = `ws://127.0.0.1:${SERVER_PORT}/ws`;
 const QUERY = '?test=1&shadows=0&time=14:00&noguide=1';
-
-const GARDEN = { x: -52, z: -16 };
-const mat = (i) => {
-  const a = (i / 8) * Math.PI * 2;
-  return { x: GARDEN.x + Math.cos(a) * 5.2, z: GARDEN.z + Math.sin(a) * 5.2 };
-};
-const CAMPFIRE = { x: 50, z: -12 };
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -66,15 +60,6 @@ async function waitHttp(url, ms = 20000) {
 const DB = freshDb('m2');
 const startServer = () =>
   start('server', 'node', ['dist/server/src/index.js'], serverDir, { PORT: String(SERVER_PORT), MAX_PLAYERS: '50', WORLDS_DB: DB, WORLDS_TEST_MODE: '1' });
-function stop(child) {
-  return new Promise((r) => {
-    if (child.exitCode !== null) return r();
-    child.once('exit', () => r());
-    child.kill('SIGTERM');
-    setTimeout(() => child.kill('SIGKILL'), 3000);
-  });
-}
-
 function findChromium() {
   try {
     if (existsSync(chromium.executablePath())) return undefined;
@@ -96,10 +81,11 @@ async function until(page, fn, arg, ms = 30000) {
   await page.waitForFunction(fn, arg, { timeout: ms, polling: 250 });
 }
 async function join(page, nickname) {
+  await page.bringToFront();
   await page.goto(BASE + QUERY);
   await page.fill('#nickname', nickname);
   await page.click('#entry-submit');
-  await until(page, () => window.__WORLDS_DEBUG__?.ready && window.__WORLDS_DEBUG__.net?.status === 'online', null, 60000);
+  await online(page);
 }
 const teleport = (page, p) => page.evaluate(({ x, z }) => window.__WORLDS_TEST__.teleport(x, z), p);
 
@@ -113,7 +99,7 @@ function rawClient(nickname) {
     ws.on('close', (code) => (c.closed = code));
     ws.on('error', reject);
     ws.on('open', () => {
-      c.send({ t: 'hello', v: 1, nickname, test: true });
+      c.send({ t: 'hello', v: PROTOCOL_VERSION, nickname, test: true });
       setTimeout(() => resolveClient(c), 400);
     });
   });
@@ -124,6 +110,7 @@ const of = (c, t) => c.inbox.filter((m) => m.t === t);
 
 let browser;
 let server;
+const pageErrors = [];
 try {
   server = startServer();
   await waitHttp(`http://127.0.0.1:${SERVER_PORT}/health`);
@@ -141,17 +128,18 @@ try {
   const ctxA = await browser.newContext(desktop);
   const ctxB = await browser.newContext(desktop);
   const ctxC = await browser.newContext(mobile);
+  for (const context of [ctxA, ctxB, ctxC])
+    await context.addInitScript(() => localStorage.setItem('worlds.graphics.quality', 'saver'));
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();
   const C = await ctxC.newPage();
-  const pageErrors = [];
   for (const [n, p] of [['A', A], ['B', B], ['C', C]]) {
     p.on('pageerror', (e) => pageErrors.push(`${n}: ${e}`));
     p.on('console', (m) => m.type() === 'error' && pageErrors.push(`${n} console: ${m.text()}`));
   }
 
   // --- entry screen validation
-  await A.goto(BASE + QUERY);
+  await A.goto(BASE + QUERY + '&at=closet');
   await A.click('#entry-submit');
   const emptyMsg = await A.textContent('#entry-status');
   check('entry rejects empty nickname', /1~12/.test(emptyMsg), emptyMsg);
@@ -161,16 +149,20 @@ try {
   check('entry rejects 13-char nickname', /1~12/.test(longMsg), longMsg);
   await A.fill('#nickname', '  은혜  ');
   await A.screenshot({ path: resolve(shotDir, 'm2-entry-desktop.png') });
-  await C.goto(BASE + QUERY);
+  await C.goto(BASE + QUERY + '&at=prayerGarden');
   await C.fill('#nickname', '은혜');
   await C.screenshot({ path: resolve(shotDir, 'm2-entry-mobile.png') });
 
   // --- presence + duplicate names
+  await A.bringToFront();
   await A.click('#entry-submit');
-  await until(A, () => window.__WORLDS_DEBUG__?.net?.status === 'online', null, 60000);
+  await online(A);
+  check('retired closet link brings the player to the plaza', (await debug(A)).location === '중앙 광장');
   await join(B, '소망');
+  await C.bringToFront();
   await C.click('#entry-submit');
-  await until(C, () => window.__WORLDS_DEBUG__?.net?.status === 'online', null, 60000);
+  await online(C);
+  check('retired garden link brings the player to the plaza', (await debug(C)).location === '중앙 광장');
   await until(A, () => window.__WORLDS_DEBUG__.net.remotes.filter((r) => r.visible).length === 2);
   const a0 = await debug(A);
   const names = a0.net.remotes.map((r) => r.name).sort();
@@ -239,7 +231,7 @@ try {
   check('chat capped at 200 chars', longEcho && [...longEcho.text].length === 200, `len=${longEcho && [...longEcho.text].length}`);
   far.send('{"t":"state","x":"NaN","y":0}');
   far.send('not json');
-  far.send({ t: 'sit', mat: 99 });
+  far.send({ t: 'sit', kind: 'bench', seat: 99 });
   await sleep(400);
   check('malformed messages rejected', of(far, 'error').some((e) => e.code === 'bad_message') && far.closed === null);
   far.send('x'.repeat(20000)); // above MAX_FRAME_BYTES (16 KB)
@@ -270,64 +262,63 @@ try {
   await C.screenshot({ path: resolve(shotDir, 'm2-campfire-chat-mobile.png') });
   check('mobile C chats once inside the circle', true);
 
-  // --- prayer mats
-  const m0 = mat(0);
-  await teleport(A, { x: m0.x + 0.6, z: m0.z });
-  await until(A, () => !document.getElementById('action-btn').hidden);
+  // --- plaza benches
+  const [first, second, third] = BENCH_SEATS;
+  const front = seat => ({ x: seat.x + Math.sin(seat.yaw), z: seat.z + Math.cos(seat.yaw) });
+  await teleport(A, front(first));
+  await until(A, () => document.getElementById('action-btn').textContent === '벤치에 앉기 (E)');
   const label = await A.textContent('#action-btn');
   await A.bringToFront();
   await A.keyboard.press('KeyE');
-  await until(B, (id) => window.__WORLDS_DEBUG__.net.mats[0] === id, idA);
+  await until(B, (id) => window.__WORLDS_DEBUG__.net.benches[0] === id, idA);
   await until(B, (id) => window.__WORLDS_DEBUG__.net.remotes.find((r) => r.id === id)?.seat === 0, idA);
-  check('A sits with E; B sees mat 0 taken and A seated', true, `button="${label}"`);
+  check('A sits with E; B sees bench seat 0 taken and A seated', true, `button="${label}"`);
   const thief = await rawClient('자리욕심');
-  thief.send({ t: 'state', x: m0.x, y: 3, z: m0.z, yaw: 0, speed: 0 });
+  thief.send({ t: 'state', x: first.x, y: 3, z: first.z, yaw: 0, speed: 0 });
   await sleep(300);
-  thief.send({ t: 'sit', mat: 0 });
+  thief.send({ t: 'sit', kind: 'bench', seat: 0 });
   await sleep(500);
-  check('second person cannot take an occupied mat', of(thief, 'error').some((e) => e.code === 'mat_taken'));
+  check('second person cannot take an occupied seat', of(thief, 'error').some((e) => e.code === 'seat_taken'));
   thief.ws.close();
 
-  const m1 = mat(1);
-  await teleport(B, { x: m1.x, z: m1.z + 0.5 });
-  await until(B, () => !document.getElementById('action-btn').hidden);
+  await teleport(B, front(second));
+  await until(B, () => document.getElementById('action-btn').textContent === '벤치에 앉기 (E)');
   await B.click('#action-btn');
-  await until(A, (id) => window.__WORLDS_DEBUG__.net.mats[1] === id, idB);
+  await until(A, (id) => window.__WORLDS_DEBUG__.net.benches[1] === id, idB);
   check('B sits via the on-screen button; A sees it', true);
-  // Mobile: stand next to free mat 2, facing the two seated players.
-  const m2 = mat(2);
-  await teleport(C, { x: m2.x + 0.4, z: m2.z + 0.9 });
+  // Mobile: stand next to free bench seat 2, facing the two seated players.
+  await teleport(C, front(third));
   await until(C, () => !document.getElementById('action-btn').hidden);
   await sleep(2500);
-  await C.screenshot({ path: resolve(shotDir, 'm2-prayer-garden-mobile.png') });
-  check('mobile shows the sit button next to a free mat', (await C.textContent('#action-btn')) === '자리에 앉기');
-  await teleport(C, { x: GARDEN.x + 1, z: GARDEN.z + 15 });
+  await C.screenshot({ path: resolve(shotDir, 'm2-plaza-benches-mobile.png') });
+  check('mobile shows the sit button next to a free bench seat', (await C.textContent('#action-btn')) === '벤치에 앉기');
+  await teleport(C, { x: 0, z: 16 });
   await sleep(1500);
 
-  // B stands up by walking; A's mat stays.
+  // B stands up by walking; A's bench seat stays.
   await B.bringToFront();
   await B.keyboard.down('KeyS');
   await sleep(800);
   await B.keyboard.up('KeyS');
-  await until(A, () => window.__WORLDS_DEBUG__.net.mats[1] === null);
-  check('moving stands up and frees the mat', true);
+  await until(A, () => window.__WORLDS_DEBUG__.net.benches[1] === null);
+  check('moving stands up and frees the seat', true);
 
-  // Viewer screenshot of A praying (from B, standing nearby).
-  await teleport(B, { x: m0.x + 2.5, z: m0.z + 4 });
+  // Viewer screenshot of A seated (from B, standing nearby).
+  await teleport(B, { x: first.x + 2.5, z: first.z + 4 });
   await sleep(2500);
-  await B.screenshot({ path: resolve(shotDir, 'm2-prayer-garden-desktop.png') });
+  await B.screenshot({ path: resolve(shotDir, 'm2-plaza-benches-desktop.png') });
 
   await A.bringToFront();
   await A.keyboard.press('KeyE');
-  await until(B, () => window.__WORLDS_DEBUG__.net.mats[0] === null);
-  check('A stands with E; mat freed for B', true);
+  await until(B, () => window.__WORLDS_DEBUG__.net.benches[0] === null);
+  check('A stands with E; bench seat freed for B', true);
   await A.keyboard.press('KeyE');
-  await until(B, (id) => window.__WORLDS_DEBUG__.net.mats[0] === id, idA);
+  await until(B, (id) => window.__WORLDS_DEBUG__.net.benches[0] === id, idA);
 
   // --- disconnect cleanup
   await ctxA.close();
-  await until(B, (id) => !window.__WORLDS_DEBUG__.net.remotes.some((r) => r.id === id) && window.__WORLDS_DEBUG__.net.mats[0] === null, idA);
-  check('closing A removes A and frees its mat', true);
+  await until(B, (id) => !window.__WORLDS_DEBUG__.net.remotes.some((r) => r.id === id) && window.__WORLDS_DEBUG__.net.benches[0] === null, idA);
+  check('closing A removes A and frees its seat', true);
 
   // --- reconnect after a server restart
   await stop(server);
@@ -345,7 +336,7 @@ try {
   const unexpected = pageErrors.filter((e) => !/WebSocket connection to .* failed/.test(e));
   check('no unexpected page errors', unexpected.length === 0, unexpected.slice(0, 3).join(' | ') || `${pageErrors.length} expected ws errors during outage`);
 } catch (err) {
-  check('test run completed', false, String(err).split('\n')[0]);
+  check('test run completed', false, [err.stack ?? String(err), ...pageErrors.slice(0, 5)].join(' | '));
 } finally {
   await browser?.close();
   for (const c of children) await stop(c);

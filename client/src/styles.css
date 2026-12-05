@@ -593,7 +593,7 @@ body.chatting #prompt {
   }
 }
 
-/* =================== M3: word, book, meditation, 골방, audio =================== */
+/* =================== M3: word, book, meditation, audio =================== */
 
 .hud-right {
   display: flex;
@@ -622,7 +622,6 @@ body.chatting #prompt {
   border-color: rgba(200, 100, 74, 0.6);
 }
 
-#meditate-btn,
 #letter-btn {
   position: absolute;
   left: 50%;
@@ -633,18 +632,12 @@ body.chatting #prompt {
   box-shadow: 0 6px 18px rgba(74, 52, 38, 0.25);
 }
 
-#meditate-btn {
-  bottom: calc(var(--safe-bottom) + 212px);
-}
-
 #letter-btn {
   top: calc(var(--safe-top) + 132px);
   animation: glow-pulse 2.4s ease-in-out infinite;
 }
 
-#meditate-btn[hidden],
-#letter-btn[hidden],
-#closet-ui[hidden] {
+#letter-btn[hidden] {
   display: none;
 }
 
@@ -656,75 +649,6 @@ body.chatting #prompt {
   50% {
     box-shadow: 0 0 0 10px rgba(255, 196, 107, 0), 0 6px 18px rgba(74, 52, 38, 0.25);
   }
-}
-
-body.touch #meditate-btn {
-  left: auto;
-  right: var(--safe-right);
-  transform: none;
-  bottom: calc(var(--safe-bottom) + 180px);
-}
-
-/* ---------- 골방 ---------- */
-
-body.closet #prompt,
-body.closet .hint,
-body.closet #stick-zone,
-body.closet #chat,
-body.closet #action-btn,
-body.closet #meditate-btn {
-  display: none;
-}
-
-#closet-ui {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-#closet-ui > * {
-  pointer-events: auto;
-}
-
-.closet-head {
-  position: absolute;
-  left: var(--safe-left);
-  top: calc(var(--safe-top) + 92px);
-  padding: 9px 14px;
-  max-width: 300px;
-}
-
-.closet-head strong {
-  display: block;
-  font-size: 1rem;
-}
-
-.closet-head span {
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
-
-.closet-actions {
-  position: absolute;
-  left: 50%;
-  bottom: var(--safe-bottom);
-  transform: translateX(-50%);
-  display: flex;
-  gap: 8px;
-}
-
-.closet-actions button {
-  border-radius: 999px;
-  padding: 12px 20px;
-  box-shadow: 0 6px 18px rgba(74, 52, 38, 0.25);
-}
-
-body.touch .closet-head {
-  top: auto;
-  bottom: calc(var(--safe-bottom) + 64px);
-  left: var(--safe-left);
-  right: var(--safe-right);
-  max-width: none;
 }
 
 #fade {
@@ -1247,15 +1171,6 @@ body.touch .closet-head {
   .word-page {
     animation: none;
   }
-}
-
-/* Phone fixes: keep the tool row and room buttons inside the screen. */
-.closet-actions button {
-  white-space: nowrap;
-}
-
-body.touch .closet-head {
-  bottom: calc(var(--safe-bottom) + 78px);
 }
 
 /* ---------- settings ---------- */
@@ -2590,12 +2505,6 @@ body.touch.tablet.chat-open #prompt {
   display: none;
 }
 
-/* Tablet 골방 header sits bottom-left, like phones. */
-body.touch.tablet .closet-head {
-  right: auto;
-  max-width: min(420px, 45vw);
-}
-
 /* M5.2: microphone pre-prompt / help */
 .mic-steps {
   margin: 4px 0 6px;
@@ -3456,8 +3365,7 @@ body.touch:not(.tablet) #chat {
 body.touch.chat-open .voice-chip:not([hidden]) ~ .prop-dock {
   top: calc(var(--safe-top) + 100px);
 }
-body:not(.in-world) .prop-dock,
-body.closet .prop-dock {
+body:not(.in-world) .prop-dock {
   display: none;
 }
 .prop-list {
@@ -3914,7 +3822,6 @@ body.touch .shop-chip-sub {
 body.in-world #camera-btn {
   display: flex;
 }
-body.closet #camera-btn,
 body.overlay-open #camera-btn,
 body.chatting #camera-btn {
   display: none;
@@ -5167,12 +5074,6 @@ body.phone-land #letter-btn {
   left: 50%;
   transform: translateX(-50%);
 }
-body.phone-land.touch #meditate-btn {
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  bottom: calc(var(--safe-bottom) + 58px);
-}
 /* The place prompt sits low, between the joystick and the action row (the hint has the top). */
 body.phone-land.touch #prompt {
   bottom: calc(var(--safe-bottom) + 60px);
@@ -5200,15 +5101,6 @@ body.phone-land.overlay-open .overlay > .sheet:not(.login-prompt):not(.word-stag
 }
 body.phone-land.overlay-open .overlay > .sheet {
   max-height: 100%;
-}
-
-/* ---- 골방: room header and buttons bottom-left ---- */
-body.phone-land.touch .closet-head {
-  top: auto;
-  bottom: calc(var(--safe-bottom) + 60px);
-  left: var(--safe-left);
-  right: auto;
-  max-width: min(320px, 45vw);
 }
 
 /* Keyboard up on a sideways phone (~150-200 px left): the field being typed in
@@ -5338,10 +5230,8 @@ body.phone-land .sheet.look .look-swatches {
 body.in-world #emote-btn {
   display: flex;
 }
-body.closet #emote-btn,
 body.overlay-open #emote-btn,
 body.chatting #emote-btn,
-body.closet .emote-grid,
 body.overlay-open .emote-grid {
   display: none;
 }

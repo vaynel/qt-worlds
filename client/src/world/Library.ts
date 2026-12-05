@@ -51,7 +51,7 @@ interface ShelfRig {
 }
 
 /**
- * 이야기 도서관 hall: its own scene (like the 골방) but shared — the local
+ * 이야기 도서관 hall: its own shared scene — the local
  * player and everyone else inside walk around in this local frame (floor
  * y = 0, door in the south wall). Two big bookcases on the north wall
  * (🙏 하나님 이야기 and 📔 일기, one spine per visible book), two reading

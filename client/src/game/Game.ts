@@ -10,7 +10,7 @@ import { CameraRig } from '../systems/CameraRig';
 import { Input, type MoveIntent } from '../systems/Input';
 import type { NetClient, Welcome } from '../net/NetClient';
 import { ApiError } from '../net/api';
-import { LocalWordBookStore, ServerWordBookStore, type MeditationPlace, type WordBookStore } from '../storage/WordBook';
+import { LocalWordBookStore, ServerWordBookStore, type WordBookStore } from '../storage/WordBook';
 import { GroupsView } from '../ui/GroupsView';
 import { LanternCard } from '../ui/LanternCard';
 import { NativityCard } from '../ui/NativityCard';
@@ -38,7 +38,6 @@ import { SettingsView, type SettingsPage } from '../ui/SettingsView';
 import { Hud } from '../ui/Hud';
 import { LANDMARKS, SPAWN } from '../world/config';
 import { parseTimeOverride } from '../world/DayNight';
-import { Interior } from '../world/Interior';
 import { World } from '../world/World';
 import { BENCHES, BENCH_SEATS, CAMPFIRE, CAMPFIRE_VOICE_ROOM, LOG_SEATS, type AccountInfo } from '../../../shared/protocol';
 import { Devotion } from './Devotion';
@@ -96,7 +95,7 @@ const COVERED_FPS = 8;
 
 /**
  * Owns the frame: input -> player -> camera -> world streaming -> HUD -> render.
- * Networking (remote players, chat, mats) lives in Social and runs right
+ * Networking (remote players, chat, seats) lives in Social and runs right
  * after the local player moves.
  */
 
@@ -155,7 +154,6 @@ export class Game {
   private readonly worship: WorshipScreen;
   private worshipDistance = Infinity;
   private viewport!: DOMRect;
-  private readonly interior = new Interior();
   /** 이야기 도서관 hall (shared interior). */
   private readonly library = new LibraryInterior();
   private inLibrary = false;
@@ -165,8 +163,6 @@ export class Game {
   private lastShot: Record<string, unknown> | null = null;
   private readonly cameraBtn = document.getElementById('camera-btn') as HTMLButtonElement | null;
   private readonly settings: SettingsView;
-  private readonly closetUi = document.getElementById('closet-ui')!;
-  private inCloset = false;
   private transitioning = false;
   private tapStart: { x: number; y: number; t: number } | null = null;
   private readonly lanterns: LanternField;
@@ -302,7 +298,6 @@ export class Game {
 
     this.social = new Social({
       scene: this.scene,
-      world: this.world,
       player: this.player,
       hud: this.hud,
       chat: this.chat,
@@ -418,7 +413,6 @@ export class Game {
       hud: this.hud,
       audio: this.audio,
       store: this.store,
-      meditationPlace: () => this.meditationPlace(),
       cameraYaw: () => this.rig.yaw,
       now: () => this.elapsed,
       needLogin,
@@ -484,7 +478,6 @@ export class Game {
     });
 
     this.hud.onAction(() => this.primaryAction());
-    this.hud.bind('meditate', () => this.devotion.meditate());
     this.hud.bind('letter', () => void this.devotion.openLetter());
     this.hud.bind('word', () => void this.devotion.openWord());
     this.hud.bind('settings', () => this.settings.open());
@@ -506,8 +499,6 @@ export class Game {
     } else {
       afterGuide();
     }
-    document.getElementById('closet-meditate')!.addEventListener('click', () => this.devotion.meditate());
-    document.getElementById('closet-exit')!.addEventListener('click', () => this.leaveCloset());
     // B4: from anywhere in the library, straight out of the door.
     const libExit = document.getElementById('library-exit');
     libExit?.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -525,7 +516,7 @@ export class Game {
     canvas.addEventListener('pointerup', (e) => {
       const s0 = this.tapStart;
       this.tapStart = null;
-      if (!s0 || this.inCloset || this.transitioning) return;
+      if (!s0 || this.transitioning) return;
       if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 8 && performance.now() - s0.t < 450 && this.inLibrary) {
         if (!this.tapLibrary(e.clientX, e.clientY)) this.tapPerson(e.clientX, e.clientY);
         return;
@@ -578,13 +569,13 @@ export class Game {
     if (e.code === 'KeyE') {
       e.preventDefault();
       this.primaryAction();
-    } else if (e.code === 'KeyP' && !this.inCloset) {
+    } else if (e.code === 'KeyP') {
       e.preventDefault();
       void this.capture();
     } else if (e.code === 'Enter' && this.chat.isVisible) {
       e.preventDefault();
       this.chat.focus();
-    } else if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !this.inCloset && !this.transitioning && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !this.transitioning && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // 표현: 1–8 fire directly.
       e.preventDefault();
       this.emotes.fire(Number(e.code.slice(-1)) - 1);
@@ -648,25 +639,13 @@ export class Game {
     this.scene.add(this.pathGlow.points);
   }
 
-  private nearDoor(): boolean {
-    const door = this.world.landmarks.closetDoor;
-    const p = this.player.position;
-    return Math.hypot(p.x - door.x, p.z - door.z) < DOOR_REACH;
-  }
-
   private space(): Space {
-    return this.inCloset ? 'room' : this.inLibrary ? 'library' : 'world';
+    return this.inLibrary ? 'library' : 'world';
   }
 
   private nearLibraryDoor(): boolean {
     const p = this.player.position;
     return Math.hypot(p.x - LIBRARY_DOOR.x, p.z - LIBRARY_DOOR.z) < DOOR_REACH;
-  }
-
-  private meditationPlace(): MeditationPlace | null {
-    if (this.inCloset) return '골방';
-    if (this.player.seat >= 0 && this.player.seatKind === 'mat') return '기도의 뜰';
-    return null;
   }
 
   private slopeActionLabel() {
@@ -676,13 +655,12 @@ export class Game {
     return label;
   }
 
-  /** E key / action button: enter the 골방, sit/stand on a mat, read a lantern, or visit the shop. */
+  /** Interaction with nearby seats, landmarks and activities. */
   private primaryAction() {
-    if (this.inCloset || this.transitioning) return;
+    if (this.transitioning) return;
     if (this.inLibrary) return this.libraryAction();
     if (this.slopeActionLabel()) return this.slope.action();
     if (this.nearChalkboard()) return this.chalkView.open();
-    if (this.player.seat < 0 && this.nearDoor()) return this.enterCloset();
     if (this.player.seat < 0 && this.nearLibraryDoor()) return this.enterLibrary();
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearLantern !== null) return void this.openLantern(this.nearLantern);
     if (this.player.seat < 0 && !this.social.seatAction(false) && this.nearNativity) return void this.openNativity(this.nearNativity);
@@ -693,7 +671,7 @@ export class Game {
 
   private nearChalkboard() {
     const p = this.player.position;
-    return this.player.seat < 0 && !this.inLibrary && !this.inCloset &&
+    return this.player.seat < 0 && !this.inLibrary &&
       Math.hypot(p.x - CHALKBOARD.x, Math.max(0, Math.abs(p.z - CHALKBOARD.z) - CHALKBOARD.faceWidth / 2)) <= CHALKBOARD.reach;
   }
 
@@ -765,7 +743,6 @@ export class Game {
   }
 
   private openShop() {
-    if (this.inCloset) return;
     this.shopView.open();
   }
 
@@ -1028,7 +1005,7 @@ export class Game {
   }
 
   enterLibrary() {
-    if (this.inLibrary || this.inCloset) return;
+    if (this.inLibrary) return;
     this.input.reset();
     this.social.forceSend();
     this.fade(() => {
@@ -1083,7 +1060,7 @@ export class Game {
 
   /** Render the 3D view (no HUD, no sheets), stamp it and keep it in 오늘 앨범. */
   async capture(): Promise<Record<string, unknown> | null> {
-    if (this.shooting || this.inCloset || this.transitioning) return null;
+    if (this.shooting || this.transitioning) return null;
     if (!this.account) {
       this.loginPrompt.open('로그인하면 QT 월드의 풍경을 사진으로 남기고 오늘의 일기에 넣을 수 있어요.', '');
       return null;
@@ -1131,38 +1108,6 @@ export class Game {
       fade.classList.remove('on');
       this.transitioning = false;
     }, 380);
-  }
-
-  enterCloset() {
-    if (this.inCloset) return;
-    this.input.reset();
-    this.fade(() => {
-      this.inCloset = true;
-      document.body.classList.add('closet');
-      this.closetUi.hidden = false;
-      this.resize();
-    });
-  }
-
-  leaveCloset() {
-    if (!this.inCloset) return;
-    this.fade(() => {
-      this.inCloset = false;
-      document.body.classList.remove('closet');
-      this.closetUi.hidden = true;
-      // Step out of the door, facing away from the house.
-      const door = this.world.landmarks.closetDoor;
-      const house = this.world.locate(door.x, door.z);
-      const hx = house ? house.x : door.x;
-      const hz = house ? house.z : door.z;
-      const len = Math.hypot(door.x - hx, door.z - hz) || 1;
-      const fx = (door.x - hx) / len;
-      const fz = (door.z - hz) / len;
-      this.player.teleport(door.x + fx * 1.2, door.z + fz * 1.2);
-      this.player.yaw = Math.atan2(fx, fz);
-      this.rig.yaw = Math.atan2(-fx, -fz);
-      this.rig.snap(this.player.position);
-    });
   }
 
   /** ?test=1 only: lets automated tests place players without walking. */
@@ -1320,10 +1265,6 @@ export class Game {
         if (pitch !== undefined) this.rig.pitch = pitch;
         if (zoom) this.rig.applyZoom(zoom);
         this.rig.snap(this.player.position);
-      },
-      closetDoor: () => {
-        const d = this.world.landmarks.closetDoor;
-        return { x: d.x, z: d.z };
       },
       /** 이야기 도서관 (L-A). */
       libraryDoor: () => ({ x: LIBRARY_DOOR.x, z: LIBRARY_DOOR.z }),
@@ -1518,7 +1459,6 @@ export class Game {
     this.camera.fov = w / h < 0.8 ? 68 : 55;
     this.camera.updateProjectionMatrix();
     this.rig?.setPortrait(w / h < 0.8);
-    this.interior?.setAspect(w / h);
   };
 
   start() {
@@ -1549,7 +1489,7 @@ export class Game {
   }
 
   private get movementBlocked() {
-    return this.chat.focused || Modal.anyOpen || this.inCloset || this.transitioning;
+    return this.chat.focused || Modal.anyOpen || this.transitioning;
   }
 
   private readonly tick = () => {
@@ -1565,8 +1505,7 @@ export class Game {
       this.move.y = 0;
     }
     const look = this.input.consumeLook();
-    if (this.inCloset) this.interior.look(look.dx, look.dy);
-    else this.rig.applyLook(look.dx, look.dy, this.input.isTouch);
+    this.rig.applyLook(look.dx, look.dy, this.input.isTouch);
     this.rig.applyZoom(this.input.consumeZoom());
     this.hud.setTouch(this.input.isTouch);
 
@@ -1586,29 +1525,26 @@ export class Game {
       dt,
       elapsed: this.elapsed,
       camera: this.camera,
-      outdoor: !this.inCloset && !this.inLibrary,
+      outdoor: !this.inLibrary,
       covered: this.sheetCovers,
       quality: this.quality,
       focus: this.player.position,
     });
 
     // 5. Today's word, ambience, HUD
-    this.devotion.update(dt, this.elapsed, !this.inCloset && !this.inLibrary && !this.transitioning);
+    this.devotion.update(dt, this.elapsed, !this.inLibrary && !this.transitioning);
     this.lanterns.setNight(this.world.dayNight.night);
     this.player.avatar.setNight(this.world.dayNight.night);
     this.social.remotes.setNight(this.world.dayNight.night);
-    if (!this.inCloset && !this.ownTagHidden) this.localTag?.update(this.tagView());
-    this.lanterns.update(this.elapsed, this.inCloset || this.inLibrary ? null : this.nearLantern);
+    if (!this.ownTagHidden) this.localTag?.update(this.tagView());
+    this.lanterns.update(this.elapsed, this.inLibrary ? null : this.nearLantern);
     const p = this.player.position;
-    this.chalkView.update(!this.inLibrary && !this.inCloset && Math.hypot(p.x - CHALKBOARD.x, p.z - CHALKBOARD.z) < 35);
+    this.chalkView.update(!this.inLibrary && Math.hypot(p.x - CHALKBOARD.x, p.z - CHALKBOARD.z) < 35);
     this.updateAudio();
     this.updateHud();
     this.updateTips(dt);
 
-    if (this.inCloset) {
-      this.interior.update(dt, this.elapsed, this.world.dayNight.night, this.world.weather.gloom);
-      if (this.shouldDraw(false)) this.renderer.render(this.interior.scene, this.interior.camera);
-    } else if (this.inLibrary) {
+    if (this.inLibrary) {
       this.library.update(this.camera, this.elapsed, this.world.dayNight.night, this.world.weather.gloom);
       if (this.shouldDraw(true)) this.renderer.render(this.library.scene, this.camera);
     } else if (this.shouldDraw(true)) {
@@ -1697,12 +1633,12 @@ export class Game {
   private updateAudio() {
     const p = this.player.position;
     const fireD = Math.hypot(p.x - CAMPFIRE.x, p.z - CAMPFIRE.z);
-    const indoor = this.inCloset || this.inLibrary;
+    const indoor = this.inLibrary;
     this.audio.setMix({
       wind: indoor ? 0 : 0.6 + 0.4 * (1 - this.world.dayNight.night * 0.5),
       fire: indoor ? 0 : THREE.MathUtils.clamp(1 - (fireD - 3) / 22, 0, 1),
-      room: this.inCloset ? 1 : this.inLibrary ? 0.45 : 0,
-      // Rain outside; behind the 골방 or library walls it's quieter and duller.
+      room: this.inLibrary ? 0.45 : 0,
+      // Rain outside; behind the library walls it's quieter and duller.
       rain: this.world.weather.rainLevel,
       muffle: indoor ? 1 : 0,
     });
@@ -1719,14 +1655,6 @@ export class Game {
 
   private updateHud() {
     const touch = this.input.isTouch;
-    const place = this.meditationPlace();
-    this.hud.setMeditate(!!place && !this.inCloset && !Modal.anyOpen);
-    if (this.inCloset) {
-      this.hud.setAction(null);
-      this.hud.setPlace('골방');
-      this.hud.update(this.elapsed, this.input.hasMoved);
-      return;
-    }
     if (this.inLibrary) return this.updateLibraryHud(touch);
     const seatLabel = this.social.seatAction(touch);
     const p0 = this.player.position;
@@ -1737,7 +1665,6 @@ export class Game {
     const slopeLabel = this.slopeActionLabel();
     if (slopeLabel) this.hud.setAction(touch ? slopeLabel : slopeLabel + ' (E)');
     else if (this.nearChalkboard()) this.hud.setAction(touch ? '오늘의 칠판 방명록' : '오늘의 칠판 방명록 (E)');
-    else if (this.player.seat < 0 && this.nearDoor()) this.hud.setAction(touch ? '골방에 들어가기' : '골방에 들어가기 (E)');
     else if (this.player.seat < 0 && this.nearLibraryDoor()) this.hud.setAction(touch ? '도서관에 들어가기' : '도서관에 들어가기 (E)');
     else if (!seatLabel && this.nearLantern !== null) this.hud.setAction(touch ? '등불 읽기' : '등불 읽기 (E)');
     else if (!seatLabel && this.nearNativity) this.hud.setAction(touch ? '성탄 이야기 말씀 보기' : '성탄 이야기 말씀 보기 (E)');
@@ -1754,18 +1681,13 @@ export class Game {
     const dn = this.world.dayNight;
     this.hud.setClock(dn.formatClock(), dn.phase, dn.night > 0.5);
 
-    const door = this.world.landmarks.closetDoor;
-    if (Math.hypot(p.x - door.x, p.z - door.z) < 3.2) {
-      this.hud.showPrompt('closet-door', '골방 문 앞', '문을 열고 들어가면 나만의 조용한 기도 방이에요.', this.elapsed, true);
-    } else if (Math.hypot(p.x - LIBRARY_DOOR.x, p.z - LIBRARY_DOOR.z) < 3.4) {
+    if (Math.hypot(p.x - LIBRARY_DOOR.x, p.z - LIBRARY_DOOR.z) < 3.4) {
       this.hud.showPrompt('library-door', '이야기 도서관', '들어가면 함께 있는 분들과 조용히 이야기를 읽을 수 있어요.', this.elapsed, true);
     } else if (this.nearShop) {
-      this.hud.clearPrompt('closet-door');
       this.hud.clearPrompt('library-door');
       if (this.shop.open) this.hud.showPrompt('shop-open', '나눔 소품 가게', `모두 무료예요 · ${this.shop.closesLabel()}까지 열려 있어요`, this.elapsed);
       else this.hud.showPrompt('shop-closed', '나눔 소품 가게', `지금은 문을 닫았어요 · ${this.shop.nextOpenLabel()}에 다시 열어요`, this.elapsed);
     } else {
-      this.hud.clearPrompt('closet-door');
       this.hud.clearPrompt('library-door');
       if (this.worshipDistance <= WORSHIP_SITE.fullVolumeRadius) this.hud.showPrompt('worship', '찬양 상영터', '신청판에 올린 찬양을 가까이에서 함께 들어요.', this.elapsed);
       else if (here) this.hud.showPrompt(here.id, here.name, here.blurb, this.elapsed);
@@ -1799,13 +1721,13 @@ export class Game {
     const letterJustOpened = letter === 'opened' && (this.lastLetterState === 'flying' || this.lastLetterState === 'waiting');
     if (letterJustOpened && modal === '오늘의 말씀') this.letterOpenedHere = true;
     this.lastLetterState = letter;
-    const outside = !this.inCloset && !this.inLibrary && !this.transitioning;
+    const outside = !this.inLibrary && !this.transitioning;
     if (outside) this.worldSeconds += dt;
 
     // Done by doing.
     if (letterJustOpened) t.done('letter');
     if (modal === '나의 말씀 책' || modal === '묵상하기') t.done('word');
-    if (this.player.seat >= 0 || this.inCloset) t.done('seat');
+    if (this.player.seat >= 0) t.done('seat');
     if (this.chat.focused) t.done('chat');
     if (modal === '등불') t.done('lantern');
     if (modal === '이야기 도서관') t.done('library');
@@ -1821,7 +1743,7 @@ export class Game {
     if (this.letterOpenedHere && !modal) t.request('word', '말씀 → 오늘에서 묵상하기', () => byId('btn-word'));
     const action = byId('action-btn');
     const sitOrEnter = () =>
-      !this.inCloset && !this.inLibrary && this.player.seat < 0 && !!action && !action.hidden && (this.nearDoor() || this.nearLibraryDoor() || !!this.social.seatAction(this.input.isTouch));
+      !this.inLibrary && this.player.seat < 0 && !!action && !action.hidden && (this.nearLibraryDoor() || !!this.social.seatAction(this.input.isTouch));
     if (outside && sitOrEnter()) t.request('seat', touch ? '앉기 / 들어가기 버튼을 눌러요' : '버튼이나 E 키로 앉고 들어가요', () => (sitOrEnter() ? action : null));
     if (this.chat.isVisible) {
       t.request('chat', '여기서 이야기를 나눠요', () => {
@@ -1899,9 +1821,8 @@ export class Game {
       net: this.social.describe(),
       m3: {
         ...this.devotion.describe(),
-        closet: this.inCloset,
-        // Remote avatars actually drawn this frame (0 inside the 골방: separate scene).
-        renderedRemotes: this.inCloset ? 0 : this.social.remotes.describe().filter((r) => r.visible).length,
+        // Remote avatars actually drawn in this space.
+        renderedRemotes: this.social.remotes.describe().filter((r) => r.visible).length,
         audio: this.audio.describe(),
       },
       m10: {
@@ -1974,7 +1895,6 @@ export class Game {
     this.theater.dispose();
     this.slope.dispose();
     this.snowTrail.dispose();
-    this.interior.dispose();
     this.library.dispose();
     this.world.chunks.dispose();
     this.player.avatar.dispose();

@@ -1,14 +1,13 @@
 // P1-3 test: phone landscape (915×412, 844×390, 740×360; isMobile + hasTouch).
-// The worship player was removed on 2026-11-14, so this is the plain layout:
+// The world controls and shared library are tested in landscape:
 //   - with no sheet open, the HUD, joystick, action button, camera and 😊 buttons,
 //     chat panel / pill, prop dock and voice chip overlap nothing and stay on screen;
 //   - the main sheets (말씀 오늘 · 지난 말씀, ⚙ menu, ⚙ → 꾸미기, 모임, 묵상하기, the
 //     library reader) use ≥ 55% of the width and ≥ 85% of the height, title visible;
 //   - with the on-screen keyboard simulated (viewport ≈ 45% height) the focused
 //     field is visible (meditation, a letter, the testimony form, the campfire chat);
-//   - the 골방: room header and buttons on screen, clear of the HUD and each other,
-//     and its sheets fit the same way;
-//   - nothing is ever requested from YouTube.
+//   - entering the library keeps the exit usable and its sheets fit the same way;
+//   - the spawn and the library stay outside the worship screening area.
 // Ports: TEST_CLIENT_PORT (5188) preview, TEST_SERVER_PORT (5189) server.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/p13-test.mjs
 // P13_TAG names the screenshots (docs/screenshots/p13-<tag>-*.png, default 'nw').
@@ -53,7 +52,7 @@ const ALL_DEVICES = [
 ];
 const DEVICES = process.env.P13_DEVICES ? ALL_DEVICES.filter(([n]) => process.env.P13_DEVICES.split(',').includes(n)) : ALL_DEVICES;
 /** Screenshots: everything worth looking at on the widest phone, a few per other size. */
-const SHOT = (dev, what) => dev === 'l915' || /^(world|book-today|look|room|room-book-today|kb-meditate|.*blocked)$/.test(what);
+const SHOT = (dev, what) => dev === 'l915' || /^(world|book-today|look|library|library-book-today|kb-meditate|.*blocked)$/.test(what);
 
 const modalIs = (p, name, ms = 12000) => until(p, (n) => window.__WORLDS_DEBUG__.m3.modal === n, name, ms);
 const sheetShown = (p, sel, ms = 12000) => p.waitForSelector(`.overlay.shown ${sel}`, { timeout: ms });
@@ -84,7 +83,7 @@ function probe(page) {
     const vv = window.visualViewport;
     const vw = innerWidth;
     const vh = vv ? vv.height : innerHeight;
-    const overlay = [...document.querySelectorAll('.overlay')].pop();
+    const overlay = document.querySelector('#app > .overlay.shown[role=dialog]');
     const sheet = overlay ? vis(overlay.querySelector('.sheet')) : null;
     const title = overlay?.querySelector('.book-title, .med-top, .settings-title, h2');
     const t = vis(title);
@@ -114,9 +113,6 @@ function probe(page) {
       voice: q('#voice-chip'),
       dock: q('.prop-dock'),
       letter: q('#letter-btn'),
-      meditateBtn: q('#meditate-btn'),
-      closetHead: q('.closet-head'),
-      closetActions: q('.closet-actions'),
       focused,
       focusedId: a?.id || a?.className || null,
       cls: document.body.className,
@@ -136,7 +132,7 @@ const clip = (r, vw, vh) => {
 const shot = (p, dev, what) => (SHOT(dev, what) ? p.screenshot({ path: resolve(shotDir, `p13-${TAG}-${dev}-${what}.png`) }) : undefined);
 
 /** Floating world UI with no sheet open: no pair may overlap. */
-const FLOATING = ['tools', 'place', 'clock', 'joystick', 'action', 'camera', 'emote', 'chat', 'pill', 'voice', 'dock', 'letter', 'meditateBtn'];
+const FLOATING = ['tools', 'place', 'clock', 'joystick', 'action', 'camera', 'emote', 'chat', 'pill', 'voice', 'dock', 'letter'];
 function floatingOverlaps(r) {
   const hits = [];
   for (let i = 0; i < FLOATING.length; i++)
@@ -146,6 +142,15 @@ function floatingOverlaps(r) {
       if (overlaps(r[a], r[b])) hits.push(`${a}×${b}`);
     }
   return hits;
+}
+
+async function probeSheet(p) {
+  // Modal.open adds 'shown' on the next frame, then CSS fades the sheet in.
+  await until(p, () => {
+    const overlay = document.querySelector('#app > .overlay.shown[role=dialog]');
+    return overlay && Number(getComputedStyle(overlay).opacity) === 1;
+  });
+  return probe(p);
 }
 
 async function closeSheet(p) {
@@ -208,6 +213,8 @@ try {
     await loginJoin(p, BASE, `p13-${dev}`, `가로${dev}`.slice(0, 12), Q);
     check(`${dev}: landscape phone layout (body.phone-land, not a tablet)`, await p.evaluate(() => document.body.classList.contains('phone-land') && !document.body.classList.contains('tablet')));
 
+    check(`${dev} spawn: no YouTube requests`, yt.length === 0, yt.slice(0, 2).join(' '));
+
     // ------------------------------------------------ the world, no sheet
     await teleport(p, CAMPFIRE);
     await until(p, () => window.__WORLDS_DEBUG__.net.chatVisible, null, 15000).catch(() => undefined);
@@ -246,8 +253,7 @@ try {
         await closeSheet(p);
         continue;
       }
-      await sleep(600);
-      const r = await probe(p);
+      const r = await probeSheet(p);
       const area = clip(r.sheet, r.vw, r.vh);
       check(
         `${label}: sheet ≥55% wide and ≥85% tall, inside the screen`,
@@ -286,34 +292,17 @@ try {
       await closeSheet(p);
     }
 
-    // ------------------------------------------------ 골방
+    // ------------------------------------------------ library interior
     try {
-    const door = await p.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-    await teleport(p, door);
-    await until(p, () => document.getElementById('action-btn').textContent.includes('골방'));
-    await p.tap('#action-btn');
-    await until(p, () => window.__WORLDS_DEBUG__.m3.closet === true, null, 20000);
-    await sleep(800);
-    {
-      const r = await probe(p);
-      const bad = [];
-      for (const k of ['closetHead', 'closetActions']) {
-        if (!r[k] || !inside(r[k], r.vw, r.vh)) bad.push(`${k} off-screen ${fmt(r[k])}`);
-        for (const o of ['tools', 'place', 'clock']) if (overlaps(r[k], r[o])) bad.push(`${k} over ${o}`);
-      }
-      if (overlaps(r.closetHead, r.closetActions)) bad.push('closet header over its buttons');
-      check(`${dev} room: header and 묵상하기 / 밖으로 나가기 on screen, clear of the HUD and each other`, bad.length === 0, bad.join('; ') || `${fmt(r.closetHead)} / ${fmt(r.closetActions)}`);
-      await shot(p, dev, 'room');
-    }
-    const ROOM_SHEETS = [
-      ['book-today', (q) => openBook(q, 'today')],
-      ['look', async (q) => (await openSettings(q, 'look'), sheetShown(q, '.sheet.look'))],
-      ['groups', async (q) => (await q.click('#btn-groups'), modalIs(q, '모임'))],
-      ['meditate', async (q) => (await q.click('#closet-meditate'), sheetShown(q, '.sheet.meditation'))],
-      ['reader', async (q) => (await q.evaluate((id) => window.__WORLDS_TEST__.libraryOpen('story', id), storyId), sheetShown(q, '#lib-story'))],
-    ];
-    for (const [sheet, open] of ROOM_SHEETS) {
-      const label = `${dev} room ${sheet}`;
+    await p.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
+    await p.locator('#library-exit').waitFor();
+    await until(p, () => window.__WORLDS_DEBUG__.la.inLibrary && !document.querySelector('.worship-projector iframe'));
+    yt.length = 0;
+    const exit = await p.locator('#library-exit').boundingBox();
+    check(`${dev} library: the exit fits inside the viewport`, inside(exit, w, h), fmt(exit));
+    await shot(p, dev, 'library');
+    for (const [sheet, open] of SHEETS) {
+      const label = `${dev} library ${sheet}`;
       try {
         await open(p);
       } catch (err) {
@@ -321,24 +310,23 @@ try {
         await closeSheet(p);
         continue;
       }
-      await sleep(600);
-      const r = await probe(p);
+      const r = await probeSheet(p);
       const area = clip(r.sheet, r.vw, r.vh);
       check(`${label}: sheet ≥55% wide and ≥85% tall`, area.width >= 0.55 * r.vw - 0.5 && area.height >= 0.85 * r.vh - 0.5, `${Math.round(area.width)}x${Math.round(area.height)} of ${r.vw}x${Math.round(r.vh)}`);
       check(`${label}: sheet title visible`, r.titleOnTop, fmt(r.title));
       if (sheet === 'meditate') {
         await p.tap('.med-foot .primary');
         await sheetShown(p, '.med-input');
-        await withKeyboard(p, w, h, () => p.tap('.med-input'), `${dev} room keyboard meditation`, dev, 'kb-room-meditate');
+        await withKeyboard(p, w, h, () => p.tap('.med-input'), `${dev} library keyboard meditation`, dev, 'kb-library-meditate');
       }
-      await shot(p, dev, `room-${sheet}`);
+      await shot(p, dev, `library-${sheet}`);
       await closeSheet(p);
     }
-    check(`${dev} room: the room buttons are back after the sheets`, await p.isVisible('#closet-meditate'));
-    check(`${dev}: nothing requested from YouTube`, yt.length === 0, yt.slice(0, 2).join(' '));
+    check(`${dev} library: the exit is back after the sheets`, await p.isVisible('#library-exit'));
+    check(`${dev} library: no YouTube requests`, yt.length === 0, yt.slice(0, 2).join(' '));
     } catch (err) {
-      check(`${dev} room phase completed`, false, String(err).split('\n')[0]);
-      await shot(p, dev, 'room-blocked');
+      check(`${dev} library phase completed`, false, String(err).split('\n')[0]);
+      await shot(p, dev, 'library-blocked');
     }
     await ctx.close();
   }

@@ -1,15 +1,14 @@
-// NW tests the world HUD, campfire and closet layouts at phone portrait 360/390/412, landscape 740/844/915,
+// NW tests the world HUD, campfire and library layouts at phone portrait 360/390/412, landscape 740/844/915,
 // tablet portrait/landscape and desktop:
 //   - the HUD is exactly [말씀] [모임] [⚙];
 //   - in the world and at the campfire (chat open, then folded to its pill) no two
 //     floating controls overlap (HUD, place card, clock, joystick, action, 📷, 😊,
-//     letter/meditate buttons, chat, voice chip, prop dock, place prompt, hint) and all
+//     letter button, chat, voice chip, prop dock, place prompt, hint) and all
 //     stay on screen;
 //   - a sheet (말씀 책 오늘, ⚙ → 소리, 모임) is on screen with its title visible;
 //     ⚙ → 소리 has 전체 · 환경음 · 효과음 · 음성 and no 찬양;
-//   - the 골방: header, 묵상하기, 밖으로 나가기 on screen and clear of the HUD and each
-//     other; a sheet in the 골방 keeps its title visible and the room buttons return;
-//   - YouTube is unloaded at spawn and no iframe remains in the closet.
+//   - the library exit is on screen, the book title stays visible and the exit returns;
+//   - YouTube is unloaded at spawn and no iframe remains in the library.
 // Screenshots: docs/screenshots/nw-*.png.
 // Ports: TEST_CLIENT_PORT (5184) preview, TEST_SERVER_PORT (5185) server.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/nw-test.mjs
@@ -67,12 +66,12 @@ const SHOTS = {
   'p390 book-today': 'nw-sheet-phone',
   'l844 book-today': 'nw-sheet-phone-landscape',
   'desktop book-today': 'nw-sheet-desktop',
-  'p390 room': 'nw-closet-phone',
-  'l844 room': 'nw-closet-phone-landscape',
-  'desktop room': 'nw-closet-desktop',
-  'p390 room-book-today': 'nw-closet-sheet-phone',
+  'p390 library': 'nw-library-phone',
+  'l844 library': 'nw-library-phone-landscape',
+  'desktop library': 'nw-library-desktop',
+  'p390 library-book-today': 'nw-library-sheet-phone',
 };
-const FLOATING = ['tools', 'place', 'clock', 'joystick', 'action', 'camera', 'emote', 'letter', 'meditateBtn', 'chat', 'pill', 'voice', 'dock', 'prompt', 'hint'];
+const FLOATING = ['tools', 'place', 'clock', 'joystick', 'action', 'camera', 'emote', 'letter', 'chat', 'pill', 'voice', 'dock', 'prompt', 'hint'];
 
 const modalIs = (p, name, ms = 12000) => until(p, (n) => window.__WORLDS_DEBUG__.m3.modal === n, name, ms);
 /** The newest sheet has finished fading in. */
@@ -123,7 +122,6 @@ function probe(page) {
       camera: q('#camera-btn'),
       emote: q('#emote-btn'),
       letter: q('#letter-btn'),
-      meditateBtn: q('#meditate-btn'),
       chat: chatEl && !chatEl.classList.contains('folded') ? vis(chatEl) : null,
       pill: q('#chat-pill'),
       voice: vis(voice),
@@ -133,9 +131,6 @@ function probe(page) {
       sheet: overlay ? vis(overlay.querySelector('.sheet')) : null,
       title: t,
       titleOnTop,
-      closetHead: q('.closet-head'),
-      closetMeditate: q('#closet-meditate'),
-      closetExit: q('#closet-exit'),
       iframes: document.querySelectorAll('iframe').length,
       worshipVisible: !!q('.worship-projector') || !!q('[data-worship-queue]') || !!q('#btn-worship'),
       cls: document.body.className,
@@ -233,37 +228,28 @@ try {
       await sleep(300);
     }
 
-    // ---------------------------------------------------------------- 골방
-    const door = await p.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-    await teleport(p, door);
-    await until(p, () => document.getElementById('action-btn').textContent.includes('골방'));
-    await p.evaluate(() => document.getElementById('action-btn').click());
-    await until(p, () => window.__WORLDS_DEBUG__.m3.closet === true, null, 20000);
-    await sleep(1000);
+    // ---------------------------------------------------------------- library
+    await p.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
+    await p.locator('#library-exit').waitFor();
+    const exit = await p.locator('#library-exit').boundingBox();
     r = await probe(p);
-    const room = [];
-    for (const k of ['closetHead', 'closetMeditate', 'closetExit']) {
-      if (!r[k] || !inside(r[k], r.vw, r.vh)) room.push(`${k} off-screen ${fmt(r[k])}`);
-      for (const o of ['tools', 'place', 'clock']) if (overlaps(r[k], r[o])) room.push(`${k}×${o}`);
-    }
-    for (const [a, b] of [['closetHead', 'closetMeditate'], ['closetHead', 'closetExit'], ['closetMeditate', 'closetExit']]) if (overlaps(r[a], r[b])) room.push(`${a}×${b}`);
-    check(`${dev} 골방: header, 묵상하기, 밖으로 나가기 on screen, clear of the HUD and each other`, room.length === 0, room.join('; ') || `${fmt(r.closetHead)} | ${fmt(r.closetMeditate)} ${fmt(r.closetExit)}`);
-    check(`${dev} 골방: HUD still 말씀 · 모임 · ⚙, no video`, r.toolIds === 'btn-word,btn-groups,btn-settings' && r.iframes === 0);
-    await shot('room');
+    check(`${dev} library: the exit fits on screen and clears the main tools`, inside(exit, r.vw, r.vh) && !overlaps(exit, r.tools), fmt(exit));
+    check(`${dev} library: HUD still 말씀 · 모임 · ⚙, no video`, r.toolIds === 'btn-word,btn-groups,btn-settings' && r.iframes === 0);
+    await shot('library');
     await openBook(p, 'today');
     await sheetIn(p);
     await sleep(300);
     r = await probe(p);
-    check(`${dev} 골방 + 말씀 책: sheet on screen, title visible`, !!r.sheet && inside(r.sheet, r.vw, r.vh) && r.titleOnTop, `${fmt(r.sheet)} title ${fmt(r.title)}`);
-    await shot('room-book-today');
+    check(`${dev} library + 말씀 책: sheet on screen, title visible`, !!r.sheet && inside(r.sheet, r.vw, r.vh) && r.titleOnTop, `${fmt(r.sheet)} title ${fmt(r.title)}`);
+    await shot('library-book-today');
     await p.keyboard.press('Escape');
     await modalIs(p, null).catch(() => undefined);
     await sleep(400);
-    check(`${dev} 골방: room buttons back after the sheet`, (await p.isVisible('#closet-meditate')) && (await p.isVisible('#closet-exit')));
+    check(`${dev} library: exit visible after closing the sheet`, await p.isVisible('#library-exit'));
 
     // ---------------------------------------------------------------- no YouTube
     r = await probe(p);
-    check(`${dev}: 골방 has no iframe or worship controls`, r.iframes === 0 && !r.worshipVisible);
+    check(`${dev}: library has no iframe or worship controls`, r.iframes === 0 && !r.worshipVisible);
     await ctx.close();
   }
 } catch (err) {

@@ -13,7 +13,7 @@ type SliderKey = 'master' | 'ambience' | 'ui' | 'voice';
 
 const SLIDERS: { key: SliderKey; label: string; hint: string }[] = [
   { key: 'master', label: '전체', hint: '모든 소리의 크기' },
-  { key: 'ambience', label: '환경음', hint: '바람, 모닥불, 골방의 고요한 소리' },
+  { key: 'ambience', label: '환경음', hint: '바람, 빗소리, 모닥불 타는 소리' },
   { key: 'ui', label: '효과음', hint: '편지 종소리, 책장 넘기는 소리' },
   { key: 'voice', label: '음성', hint: '음성 기도방에서 들리는 목소리' },
 ];
@@ -445,7 +445,7 @@ export class SettingsView {
       el(
         'p',
         'settings-note',
-        '머문 시간, 편지를 연 때, 묵상한 곳, 기도의 뜰·모닥불·음성 기도방에 있던 시간, 읽은 등불과 남긴 반응, 앉은 자리, 빌린 소품, 도서관에서 읽은 책, 찍은 사진을 나만 볼 수 있게 기록해요. 다른 분의 이름이나 모닥불에서 나눈 말은 기록하지 않아요. 일기에 쓰이지 않은 기록은 30일 뒤 지워져요.',
+        '머문 시간, 편지를 연 때, 묵상 기록, 모닥불·음성 기도방·도서관에 있던 시간, 읽은 등불과 남긴 반응, 앉은 자리, 빌린 소품, 도서관에서 읽은 책, 찍은 사진을 나만 볼 수 있게 기록해요. 다른 분의 이름이나 모닥불에서 나눈 말은 기록하지 않아요. 일기에 쓰이지 않은 기록은 30일 뒤 지워져요.',
       ),
       clear,
       status,

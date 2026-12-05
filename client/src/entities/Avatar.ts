@@ -58,9 +58,9 @@ const ROBE_TOP = ROBE_MID + ROBE_H / 2;
 /** Sitting folds the skirt away: the robe keeps its top and loses a quarter of its height. */
 const SIT_ROBE = 0.75;
 const SIT_ROBE_BOTTOM = ROBE_TOP - ROBE_H * SIT_ROBE;
-/** Where the hips rest for each seat (m above the ground); 0 = kneel on a mat. */
+/** Where the hips rest for each seat (m above the ground). */
 export function seatHeight(kind: SeatKind): number {
-  return kind === 'log' ? 0.61 : kind === 'bench' ? BENCH_SEAT_HEIGHT + 0.02 : kind === 'desk' ? DESK_SEAT_HEIGHT + 0.02 : 0;
+  return kind === 'log' ? 0.61 : kind === 'bench' ? BENCH_SEAT_HEIGHT + 0.02 : DESK_SEAT_HEIGHT + 0.02;
 }
 
 export interface AvatarColors {
@@ -656,7 +656,7 @@ export class Avatar {
   }
 
   /**
-   * Seated pose, blended in smoothly: 'pray' kneels with hands joined (mats),
+   * Seated pose, blended in smoothly: 'pray' kneels with hands joined,
    * 'sit' sits relaxed on a seat whose top is `height` m up (a campfire log
    * ~0.6 m, a plaza bench ~0.5 m), hands on the knees, shins hanging down.
    */

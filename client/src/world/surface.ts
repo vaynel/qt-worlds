@@ -97,7 +97,7 @@ export function patchSurface<T extends THREE.Material>(material: T, kind: Surfac
   return material;
 }
 
-/** Interior window panes (골방, 도서관): the weather outside, driven by Weather. */
+/** Library window panes: the weather outside, driven by Weather. */
 export const windowUniforms = {
   uTime: { value: 0 },
   uRain: { value: 0 },

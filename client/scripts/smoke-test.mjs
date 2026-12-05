@@ -239,7 +239,7 @@ try {
   check('😊 표현 button shown (phone + desktop)', (await A.isVisible('#emote-btn')) && (await B.isVisible('#emote-btn')));
   const aConn = (await debug(A)).net.id;
   await A.tap('#emote-btn');
-  await until(A, () => window.__WORLDS_DEBUG__.m4.emoteOpen === true, null, 5000);
+  await A.locator('#emote-btn[aria-expanded="true"]').waitFor();
   await A.tap('#emote-grid .emote-item[data-e="3"]');
   await until(B, (id) => window.__WORLDS_DEBUG__.net.emoteLog.some((e) => e.id === id && e.e === 3), aConn, 10000);
   check('표현: phone taps 😊 → 반가워요, the desktop player sees it', true);

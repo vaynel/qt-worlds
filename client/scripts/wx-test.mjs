@@ -1,6 +1,6 @@
 // 서울 날씨 + seasons: the server's weather (test override, never MET Norway in tests) reaches every
 // client in welcome and live; each kind changes the scene (particles, fog, clouds, light, snow cover,
-// wet ground), the HUD clock card ("서울 비 · 12°C") and the 골방/도서관 windows; particle counts follow
+// wet ground), the HUD clock card ("서울 비 · 12°C") and the 도서관 windows; particle counts follow
 // ⚙ 🎨 화면 quality and render-on-demand; seasons and the Advent–Christmas window follow the (fake) KST date;
 // reduced motion has no lightning flashes; the phone HUD (portrait and landscape) doesn't overlap.
 // Screenshots: docs/screenshots/wx-*.png.
@@ -28,7 +28,6 @@ const RAIN = { drizzle: 520, rain: 1100, heavyRain: 1800, thunder: 1600 };
 const SNOW = { snow: 800, heavySnow: 1500 };
 const PLAZA_VIEW = { x: 0, z: 9 };
 const CAMPFIRE_VIEW = { x: 44, z: -5 };
-const GARDEN_VIEW = { x: -45, z: -10 };
 
 
 /** Console noise that has nothing to do with this feature (headless Chromium, SwiftShader). */
@@ -205,30 +204,22 @@ try {
   check('Christmas: lights on the signpost, the campfire and the paths, the plaza tree and wreath', d.christmas && d.xmas.bulbs > 40 && d.xmas.tree.collider);
   await D.evaluate(() => window.__WORLDS_TEST__.weatherDate(null));
 
-  step('interiors');
+  step('library windows');
   await setWeather({ kind: 'heavyRain' });
   await kindIs(D, 'heavyRain');
-  const door = await D.evaluate(() => window.__WORLDS_TEST__.closetDoor());
+  const door = await D.evaluate(() => window.__WORLDS_TEST__.libraryDoor());
   await teleport(D, door);
-  await until(D, () => document.getElementById('action-btn').textContent.includes('골방'));
+  await until(D, () => document.getElementById('action-btn').textContent.includes('도서관에 들어가기'));
   await D.keyboard.press('KeyE');
-  await until(D, () => window.__WORLDS_DEBUG__.m3.closet === true);
+  await until(D, () => window.__WORLDS_DEBUG__.la.inLibrary === true);
   await settle(D);
   d = await debug(D);
-  check('골방: rain on the window, none of the outdoor particles', d.wx.window.rain === 1 && d.wx.counts.rain === 0 && d.wx.window.grey > 0.3, JSON.stringify(d.wx.window));
-  check('골방: the rain ambience is muffled', d.m3.audio.mix.muffle === 1 && d.m3.audio.mix.rain > 0, JSON.stringify(d.m3.audio.mix));
-  check('골방: HUD still shows the weather', /^서울 큰비 · -?\d+°C$/.test(d.wx.hud), d.wx.hud);
-  await D.mouse.move(640, 360);
-  await D.mouse.down();
-  await D.mouse.move(980, 380, { steps: 10 });
-  await D.mouse.up();
-  await shot(D, 'closet-rain');
-  await D.click('#closet-exit');
-  await waitOk(D, () => window.__WORLDS_DEBUG__.m3.closet === false, null, 10000);
+  check('도서관: rain on the window, none of the outdoor particles', d.wx.window.rain === 1 && d.wx.counts.rain === 0 && d.wx.window.grey > 0.3, JSON.stringify(d.wx.window));
+  check('도서관: the rain ambience is muffled', d.m3.audio.mix.muffle === 1 && d.m3.audio.mix.rain > 0, JSON.stringify(d.m3.audio.mix));
+  check('도서관: HUD still shows the weather', /^서울 큰비 · -?\d+°C$/.test(d.wx.hud), d.wx.hud);
+  await shot(D, 'library-rain');
   await setWeather({ kind: 'snow' });
   await kindIs(D, 'snow');
-  await D.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
-  await until(D, () => window.__WORLDS_DEBUG__.la.inLibrary === true);
   await settle(D);
   d = await wx(D);
   check('도서관: snow falls past the windows', d.window.snow === 1 && d.counts.snow === 0);
@@ -246,6 +237,7 @@ try {
   check('/terms credits MET Norway, /privacy says no personal data is sent', terms.includes('MET Norway') && terms.includes('CC BY 4.0') && privacy.includes('MET Norway') && privacy.includes('보내지 않으며'));
 
   // ------------------------------------------------------------------ dusk at the campfire (reduced motion)
+  await dctx.close();
   step('dusk, reduced motion');
   const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const R = await rctx.newPage();
@@ -281,6 +273,7 @@ try {
   await shot(R, 'christmas-campfire');
 
   // ------------------------------------------------------------------ phone: HUD, render on demand, fireflies
+  await rctx.close();
   step('phone HUD');
   const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const P = await pctx.newPage();
@@ -310,13 +303,14 @@ try {
   await P.evaluate(() => window.__WORLDS_TEST__.weatherDate('2026-07-20'));
   await setWeather({ kind: 'clear', tempC: 24 });
   await kindIs(P, 'clear');
-  await teleport(P, GARDEN_VIEW);
+  await teleport(P, CAMPFIRE_VIEW);
   await settle(P);
   d = await wx(P);
-  check('summer night: fireflies near 기도의 뜰 and the campfire', d.season === 'summer' && d.counts.fireflies > 0, `${d.counts.fireflies}`);
+  check('summer night: fireflies near the campfire', d.season === 'summer' && d.counts.fireflies > 0, `${d.counts.fireflies}`);
   await P.evaluate(() => window.__WORLDS_TEST__.view(Math.PI * 0.75, 0.3));
   await shot(P, 'summer-fireflies');
 
+  await pctx.close();
   step('phone landscape HUD');
   const lctx = await browser.newContext({ viewport: { width: 844, height: 390 }, screen: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const L = await lctx.newPage();

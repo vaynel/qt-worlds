@@ -180,7 +180,7 @@ export class RemotePlayers {
       tag,
       samples: [],
       seat: -1,
-      kind: 'mat',
+      kind: 'log',
       inside: false,
       bubbleSlot: new BubbleSlot(avatar.root),
       emoteSlot: null as unknown as EmoteSlot,
@@ -317,7 +317,7 @@ export class RemotePlayers {
       // Stepping out of (or into) another space: start fresh there, don't glide across.
       const last = p.samples[p.samples.length - 1];
       if (last && last.inside !== inside) p.samples.length = 0;
-      p.samples.push({ rideGear: s.rideGear, t: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speed: s.speed, seat: s.seat, kind: s.seatKind ?? 'mat', inside });
+      p.samples.push({ rideGear: s.rideGear, t: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speed: s.speed, seat: s.seat, kind: s.seatKind ?? 'log', inside });
       if (p.samples.length > MAX_SAMPLES) p.samples.shift();
     }
   }
@@ -355,7 +355,7 @@ export class RemotePlayers {
       if (rider) {
         ({ x, y, z, yaw, speed } = rider);
         seat = -1;
-        kind = 'mat';
+        kind = 'log';
       } else if (!b || renderTime <= a.t) {
         ({ x, y, z, yaw, speed, seat, kind } = renderTime <= a.t || !b ? a : b);
       } else if (Math.hypot(b.x - a.x, b.z - a.z) > SNAP_DISTANCE) {
@@ -373,14 +373,14 @@ export class RemotePlayers {
 
       p.avatar.root.position.set(x, y, z);
       p.avatar.root.rotation.y = yaw;
-      // Someone in their 골방 has stepped indoors: nobody else sees them.
+      // The server hides avatars who are in another space.
       p.avatar.root.visible = !latest.inside;
       p.inside = latest.inside;
       p.seat = seat;
       p.kind = kind;
       const gear = rider ? rider.gear : latest.rideGear;
       p.avatar.setRideGear(gear);
-      if (!gear) p.avatar.setSeated(seat >= 0, kind === 'mat' ? 'pray' : 'sit', seatHeight(kind));
+      if (!gear) p.avatar.setSeated(seat >= 0, 'sit', seatHeight(kind));
       p.avatar.setDeskReading(seat >= 0 && kind === 'desk');
       p.avatar.animate(dt, speed, elapsed);
       p.bubbleSlot.update(now);

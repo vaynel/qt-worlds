@@ -1,6 +1,6 @@
 /**
  * Procedural ambience with Web Audio only (no audio files):
- *   wind (outdoors), campfire crackle, quiet room tone (골방), rain (서울 날씨,
+ *   wind (outdoors), campfire crackle, quiet library ambience, rain (서울 날씨,
  *   muffled indoors), thunder rumbles, and small UI cues.
  *
  * Bus layout:  [wind|fire|room|rain] -> ambience ┐
@@ -61,7 +61,7 @@ export interface AmbienceMix {
   wind: number;
   /** 0..1 campfire nearness. */
   fire: number;
-  /** 0..1 inside the private room. */
+  /** 0..1 library room tone. */
   room: number;
   /** 0..1 rain loudness (heavier rain is louder). */
   rain?: number;
@@ -260,7 +260,7 @@ export class AudioEngine {
     this.crackleBus.connect(this.fireGain);
   }
 
-  /** 골방: a very quiet, warm room tone. */
+  /** Quiet library room tone. */
   private buildRoom(ctx: AudioContext) {
     const src = this.loop(ctx, noiseBuffer(ctx, 3, 'brown'));
     const low = ctx.createBiquadFilter();

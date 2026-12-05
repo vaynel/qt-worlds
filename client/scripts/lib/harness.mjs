@@ -1,4 +1,5 @@
 // Shared helpers for the end-to-end scripts: processes, browsers, waits, entry flows.
+import { PROTOCOL_VERSION } from '../../../server/dist/shared/protocol.js';
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -166,7 +167,7 @@ export function rawClient(url, hello, headers = {}) {
     ws.on('unexpected-response', (_req, res) => reject(Object.assign(new Error(`HTTP ${res.statusCode}`), { status: res.statusCode })));
     ws.on('error', (e) => reject(e));
     ws.on('open', () => {
-      if (hello) c.send({ t: 'hello', v: 1, ...hello });
+      if (hello) c.send({ t: 'hello', v: PROTOCOL_VERSION, ...hello });
       setTimeout(() => resolveClient(c), 400);
     });
   });

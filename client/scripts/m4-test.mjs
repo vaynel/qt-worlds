@@ -164,7 +164,7 @@ try {
   check('first login lands on the nickname step', landedA.includes('login=nickname') && meA.data.needsNickname === true);
   const cookieFlags = alice.setCookies.find((c) => c.startsWith('worlds_session='));
   check('session cookie is HttpOnly + SameSite=Lax (not Secure on plain http)', /HttpOnly/.test(cookieFlags) && /SameSite=Lax/.test(cookieFlags) && !/Secure/.test(cookieFlags), cookieFlags);
-  const guestWrite = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '골방', meditation: 'x' });
+  const guestWrite = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: 'x' });
   check('no saving before a nickname is chosen', guestWrite.status === 403);
   check('alice picks 은혜', (await alice.json('POST', '/api/me/nickname', { nickname: '은혜', agree: true })).status === 200);
   const bob = await account('bob');
@@ -194,7 +194,7 @@ try {
 
   // ---------------------------------------------------------------- word book privacy
   step('privacy');
-  const mA = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '골방', meditation: '앨리스만의 묵상', feeling: '감사', application: '' });
+  const mA = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: '앨리스만의 묵상', feeling: '감사', application: '' });
   check('alice saves a meditation', mA.status === 201);
   const peek = await bob.json('GET', `/api/wordbook/meditations/${mA.data.id}`);
   const edit = await bob.json('PATCH', `/api/wordbook/meditations/${mA.data.id}`, { meditation: 'hacked' });
@@ -203,7 +203,7 @@ try {
   check('another user cannot read, edit or delete it', peek.status === 404 && edit.status === 404 && del.status === 404 && !JSON.stringify(bobBook.data).includes('앨리스만의'));
   const upd = await alice.json('PATCH', `/api/wordbook/meditations/${mA.data.id}`, { meditation: '앨리스만의 묵상 (고침)', feeling: '감사', application: '기도하기' });
   check('owner can edit', upd.status === 200 && upd.data.meditation.includes('고침'));
-  const tmpMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '골방', meditation: '지울 묵상' });
+  const tmpMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: '지울 묵상' });
   check('owner can delete', (await alice.json('DELETE', `/api/wordbook/meditations/${tmpMed.data.id}`)).status === 200);
   const forged = await alice.json('PUT', `/api/wordbook/pages/${DAY}`, { word: { text: '가짜 말씀' } });
   const pageWord = (await alice.json('GET', '/api/wordbook')).data.pages.find((p) => p.date === DAY).word;
@@ -212,7 +212,7 @@ try {
   // ---------------------------------------------------------------- guests
   step('guests');
   const guest = new Agent();
-  const g1 = await guest.json('POST', '/api/wordbook/meditations', { date: DAY, place: '골방', meditation: 'x' });
+  const g1 = await guest.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: 'x' });
   const g2 = await guest.json('POST', '/api/groups', { name: 'x' });
   check('guests cannot save or create groups (401)', g1.status === 401 && g2.status === 401, g1.data?.message);
   let nameTaken = false;
@@ -243,8 +243,8 @@ try {
   const wsGuest = await rawClient(WS, { nickname: '손님', test: true });
   check('signed-in sockets use the account nickname', of(wsBob, 'welcome')[0]?.name === 'Grace' && of(wsBob, 'welcome')[0]?.account?.nickname === 'Grace');
 
-  const pubMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '기도의 뜰', meditation: '모두와 나누는 묵상', feeling: '평안', application: '먼저 인사하기' });
-  const privMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '골방', meditation: '모임만 보는 비밀 묵상', feeling: '', application: '' });
+  const pubMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: '모두와 나누는 묵상', feeling: '평안', application: '먼저 인사하기' });
+  const privMed = await alice.json('POST', '/api/wordbook/meditations', { date: DAY, place: '말씀', meditation: '모임만 보는 비밀 묵상', feeling: '', application: '' });
   const pub = await alice.json('POST', '/api/lanterns', { meditationId: pubMed.data.id, visibility: 'public' });
   const priv = await alice.json('POST', '/api/lanterns', { meditationId: privMed.data.id, visibility: 'group', groupId: grp.data.id });
   const notMember = await dave.json('POST', '/api/lanterns', { meditationId: pubMed.data.id, visibility: 'public' });
@@ -322,13 +322,9 @@ try {
   await until(A, () => window.__WORLDS_DEBUG__?.net?.status === 'online', null, 60000);
   check('UI: Google button → provider → callback → nickname → world', (await debug(A)).m4.account?.nickname === '에린');
 
-  // Device A: meditate in the 골방 and save.
-  const door = await A.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-  await teleport(A, door);
-  await until(A, () => document.getElementById('action-btn').textContent.includes('골방'));
-  await A.keyboard.press('KeyE');
-  await until(A, () => window.__WORLDS_DEBUG__.m3.closet === true);
-  await A.click('#closet-meditate');
+  // Device A: save today's meditation from 말씀.
+  await openBook(A, 'today');
+  await A.click('#today-meditate');
   await until(A, () => window.__WORLDS_DEBUG__.m3.modal === '묵상하기');
   await A.click('.med-foot .primary');
   await A.fill('#med-meditation', '기기 A에서 쓴 묵상');
@@ -336,7 +332,7 @@ try {
   await A.click('.med-foot .primary');
   await A.fill('#med-application', '기기 B에서도 보이기');
   await A.click('.med-save');
-  await until(A, () => window.__WORLDS_DEBUG__.m3.lastSaved === '골방');
+  await until(A, () => window.__WORLDS_DEBUG__.m3.lastSaved === '말씀');
 
   // Device B: same Google sub signs in elsewhere and opens the book.
   await loginJoin(B, BASE, 'erin', '에린', Q());
@@ -445,12 +441,8 @@ try {
   const ctxG = await browser.newContext(desktop);
   const G = await ctxG.newPage();
   await join(G, BASE, '나그네', Q());
-  const door2 = await G.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-  await teleport(G, door2);
-  await until(G, () => document.getElementById('action-btn').textContent.includes('골방'));
-  await G.keyboard.press('KeyE');
-  await until(G, () => window.__WORLDS_DEBUG__.m3.closet === true);
-  await G.click('#closet-meditate');
+  await openBook(G, 'today');
+  await G.click('#today-meditate');
   await until(G, () => window.__WORLDS_DEBUG__.m3.modal === '묵상하기');
   await G.click('.med-foot .primary');
   await G.fill('#med-meditation', '손님의 묵상');

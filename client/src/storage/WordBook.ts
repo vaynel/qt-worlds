@@ -1,7 +1,7 @@
-import type { WordPassage } from '../../../shared/protocol';
+import type { MEDITATION_PLACE, WordPassage } from '../../../shared/protocol';
 import { api, ApiError } from '../net/api';
 
-export type MeditationPlace = '골방' | '기도의 뜰';
+export type MeditationPlace = typeof MEDITATION_PLACE | '골방' | '기도의 뜰';
 
 export interface MeditationFields {
   meditation: string;

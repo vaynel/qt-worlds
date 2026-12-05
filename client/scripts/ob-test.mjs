@@ -57,7 +57,7 @@ const tipCheck = (page) =>
     if (!tip || !tip.classList.contains('on')) return { ok: false, why: 'not visible', bubbles };
     const r = tip.getBoundingClientRect();
     const inView = r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
-    const sels = ['#tools', '#action-btn', '#meditate-btn', '#letter-btn', '#chat-form', '#chat-pill', '#emote-btn', '#camera-btn', '#stick-base', '#closet-ui', '#library-exit', '.clock-card', '.place-card', '#prompt', '.chat-head-btn'];
+    const sels = ['#tools', '#action-btn', '#letter-btn', '#chat-form', '#chat-pill', '#emote-btn', '#camera-btn', '#stick-base', '#library-exit', '.clock-card', '.place-card', '#prompt', '.chat-head-btn'];
     const hits = [];
     for (const sel of sels) {
       for (const n of document.querySelectorAll(sel)) {
@@ -329,7 +329,7 @@ try {
     await api.get(BASE + 'api/auth/google/start?remember=1&hint=ob-lamp', { failOnStatusCode: true });
     await api.post(BASE + 'api/me/nickname', { headers, failOnStatusCode: true, data: { nickname: '등불지기', agree: true } });
     const saved = await api.post(BASE + 'api/wordbook/meditations', { headers, failOnStatusCode: true, data: {
-      date: P.seoulDate(), place: '골방', meditation: '등불 하나 밝혀요', feeling: '감사', application: '',
+      date: P.seoulDate(), place: '말씀', meditation: '등불 하나 밝혀요', feeling: '감사', application: '',
     } });
     const meditation = await saved.json();
     await api.post(BASE + 'api/lanterns', { headers, failOnStatusCode: true, data: { meditationId: meditation.id, visibility: 'public' } });

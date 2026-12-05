@@ -329,30 +329,20 @@ try {
     await until(A, () => window.__WORLDS_DEBUG__.net.logs[1] === null);
     check('touch: 일어나기 button stands up and frees the seat', await waitOk(B, () => window.__WORLDS_DEBUG__.net.seat === -1));
 
-    // Mats still work (기도의 뜰).
-    step('mats');
-    const mat0 = { x: -52 + 5.2 + 1.0, z: -16 };
-    await teleport(A, mat0);
-    await until(A, () => document.getElementById('action-btn').textContent.includes('자리에 앉기'));
+    // At the former garden a guest remains standing. The removed seat request is rejected too.
+    step('retired garden');
+    const oldMat = { x: -46.8, z: -16 };
+    await teleport(A, oldMat);
+    await until(A, at => Math.hypot(window.__WORLDS_DEBUG__.player.x - at.x, window.__WORLDS_DEBUG__.player.z - at.z) < 1 &&
+      document.getElementById('action-btn').hidden, oldMat);
     await A.keyboard.press('KeyE');
-    await until(A, () => window.__WORLDS_DEBUG__.net.seat === 0 && window.__WORLDS_DEBUG__.net.seatKind === 'mat');
-    await until(B, (id) => window.__WORLDS_DEBUG__.net.remotes.find((r) => r.id === id)?.seatKind === 'mat', idA);
-    const rM = (await debug(B)).net.remotes.find((r) => r.id === idA);
-    dA = (await debug(A)).net;
-    check('mat sit still works: praying pose, mats[0] synced', dA.pose === 'pray' && dA.mats[0] === idA && rM.pose === 'pray' && (await debug(B)).net.logs.every((x) => x === null));
-    const legacy = await rawClient(WS, { nickname: '옛날방식', test: true });
-    raws.push(legacy);
-    legacy.send({ t: 'state', x: mat0.x, y: 3, z: mat0.z, yaw: 0, speed: 0 });
-    await sleep(300);
-    legacy.send({ t: 'sit', mat: 0 });
+    check('the former garden has no seat action', (await debug(A)).net.seat === -1);
+    const retired = await rawClient(WS, { nickname: '옛자리', test: true });
+    raws.push(retired);
+    retired.send({ t: 'state', ...oldMat, y: 3, yaw: 0, speed: 0 });
+    retired.send({ t: 'sit', mat: 0 });
     await sleep(500);
-    check('legacy { sit, mat } still refused with mat_taken on an occupied mat', of(legacy, 'error').some((e) => e.code === 'mat_taken'));
-    await A.keyboard.press('KeyE');
-    await until(B, () => window.__WORLDS_DEBUG__.net.mats[0] === null);
-    // __WORLDS_DEBUG__ refreshes every 5 frames; swiftshader frames can be slow.
-    await waitOk(A, () => window.__WORLDS_DEBUG__.net.seat === -1 && window.__WORLDS_DEBUG__.net.pose === 'stand');
-    const dS = (await debug(A)).net;
-    check('standing from the mat frees it', dS.seat === -1 && dS.pose === 'stand', JSON.stringify({ seat: dS.seat, kind: dS.seatKind, pose: dS.pose, mats: dS.mats }));
+    check('the server rejects the retired mat request', of(retired, 'error').some(e => e.code === 'bad_message'));
     await ctxA.close();
     await ctxB.close();
   }

@@ -7,6 +7,7 @@ import {
   type GroupMessage,
   DATE_RE,
   LANTERN_SLOTS,
+  MEDITATION_PLACE,
   REACTION_TYPES,
   ANONYMOUS_NAME,
   seoulDate,
@@ -26,7 +27,7 @@ export const LANTERN_DAYS = 5;
 export const LANTERNS_PER_DAY = 3;
 export const LANTERN_CAP = 120;
 const TEXT_MAX = 2000;
-const PLACES = ['골방', '기도의 뜰'] as const;
+const historicPlaces = new Set(['골방', '기도의 뜰']);
 
 function text(v: unknown, field: string): string {
   if (v === undefined || v === null) return '';
@@ -129,15 +130,14 @@ export class WordBookService {
 
   addMeditation(userId: number, body: Record<string, unknown>) {
     const date = this.ensurePage(userId, body.date);
-    const place = body.place;
-    if (typeof place !== 'string' || !(PLACES as readonly string[]).includes(place)) throw new HttpError(400, 'bad_place', '장소가 올바르지 않아요.');
+    if (body.place !== MEDITATION_PLACE && (typeof body.place !== 'string' || !historicPlaces.has(body.place))) throw new HttpError(400, 'bad_place', '장소가 올바르지 않아요.');
     const f = this.fields(body);
     const count = (this.db.prepare('SELECT COUNT(*) c FROM meditations WHERE user_id = ? AND date = ?').get(userId, date) as { c: number }).c;
     if (count >= 50) throw new HttpError(429, 'too_many', '하루에 너무 많이 적었어요.');
     const now = Date.now();
     const info = this.db
       .prepare('INSERT INTO meditations (user_id, date, place, meditation, feeling, application, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(userId, date, place, f.meditation, f.feeling, f.application, now, now);
+      .run(userId, date, MEDITATION_PLACE, f.meditation, f.feeling, f.application, now, now);
     return this.get(userId, Number(info.lastInsertRowid));
   }
 
@@ -196,7 +196,7 @@ export class WordBookService {
         for (const raw of meds) {
           if (typeof raw !== 'object' || raw === null) continue;
           const m = raw as Record<string, unknown>;
-          const place = typeof m.place === 'string' && (PLACES as readonly string[]).includes(m.place) ? m.place : '골방';
+          const place = typeof m.place === 'string' && historicPlaces.has(m.place) ? m.place : MEDITATION_PLACE;
           let f: { meditation: string; feeling: string; application: string };
           try {
             f = this.fields(m);

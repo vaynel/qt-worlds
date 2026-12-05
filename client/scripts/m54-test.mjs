@@ -1,13 +1,13 @@
 // M5.4 test: sitting on the 중앙 광장 benches (server-authoritative seats like
-// the campfire logs), plus quick checks that logs, mats and today's letter at
+// the campfire logs), plus quick checks that logs and today's letter at
 // the plaza basin still work.
-// Ports: 5192 preview, 5193 server (override with TEST_CLIENT_PORT / TEST_SERVER_PORT).
+// Ports: 5194 preview, 5195 server (override with TEST_CLIENT_PORT / TEST_SERVER_PORT).
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/m54-test.mjs
 import { resolve } from 'node:path';
 import { check, debug, dropDb, freshDb, join, launch, of, rawClient, shotDir, sleep, startPreview, startServer, step, stopAll, summary, teleport, until, waitHttp } from './lib/harness.mjs';
 
-const CLIENT_PORT = Number(process.env.TEST_CLIENT_PORT ?? 5192);
-const SERVER_PORT = Number(process.env.TEST_SERVER_PORT ?? 5193);
+const CLIENT_PORT = Number(process.env.TEST_CLIENT_PORT ?? 5194);
+const SERVER_PORT = Number(process.env.TEST_SERVER_PORT ?? 5195);
 const BASE = `http://127.0.0.1:${CLIENT_PORT}/`;
 const WS = `ws://127.0.0.1:${CLIENT_PORT}/ws`;
 const Q = '?test=1&shadows=0&time=10:30&noguide=1';
@@ -125,8 +125,7 @@ try {
   await B.tap('#action-btn');
   check('touch: 일어나기 frees the bench seat', await waitOk(A, () => window.__WORLDS_DEBUG__.net.benches[3] === null));
 
-  // Quick: logs and mats still work.
-  step('logs + mats');
+  step('campfire logs');
   const { seats: logs } = await A.evaluate(() => window.__WORLDS_TEST__.logSeats());
   await teleport(A, { x: logs[0].x + Math.sin(logs[0].yaw), z: logs[0].z + Math.cos(logs[0].yaw) });
   await waitOk(A, () => document.getElementById('action-btn').textContent === '통나무에 앉기 (E)');
@@ -134,12 +133,6 @@ try {
   check('log seat still works', await waitOk(B, (id) => window.__WORLDS_DEBUG__.net.logs[0] === id, idA));
   await A.keyboard.press('KeyE');
   await waitOk(B, () => window.__WORLDS_DEBUG__.net.logs[0] === null);
-  await teleport(A, { x: -52 + 5.2 + 1.0, z: -16 });
-  await waitOk(A, () => document.getElementById('action-btn').textContent === '자리에 앉기 (E)');
-  await A.keyboard.press('KeyE');
-  check('mat still works (praying pose)', (await waitOk(B, (id) => window.__WORLDS_DEBUG__.net.mats[0] === id, idA)) && (await waitOk(A, () => window.__WORLDS_DEBUG__.net.pose === 'pray')));
-  await A.keyboard.press('KeyE');
-  check('standing from the mat frees it', await waitOk(B, () => window.__WORLDS_DEBUG__.net.mats[0] === null));
   await ctxA.close();
   await ctxB.close();
 } catch (err) {

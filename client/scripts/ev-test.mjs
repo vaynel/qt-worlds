@@ -1,8 +1,8 @@
 // EV test: 표현 (emotes) and 🔥 모닥불 공개 음성 (public campfire voice).
 //
 // Emotes: the 😊 grid opens; firing shows the bubble (and a gesture) to a second
-// player in the same space, never to someone in the library or a 골방; keys 1–8;
-// the rate limit (burst 3, then 1 per 1.5 s); no 😊 in the 골방; seated → bubble only.
+// player in the same space, never to someone in the library; keys 1–8;
+// the rate limit (burst 3, then 1 per 1.5 s); seated → bubble only.
 // Campfire voice (fake media + a mock of Cloudflare's TURN API + a local mini TURN
 // relay): two signed-in users at the campfire join (muted, mic asked only on 🎤),
 // hear each other (inbound-rtp bytes), the ICE config is relay-only and the
@@ -186,17 +186,16 @@ try {
     move(g1, FIRE);
     move(g2, { x: 40, z: 0 });
     move(g3, { x: 0, z: 0 }, 'library');
-    move(g4, { x: 0, z: 0 }, 'room');
+    move(g4, { x: 0, z: 1 }, 'library');
     await sleep(300);
     g1.send({ t: 'emote', e: 0 });
     await waitFor(() => of(g2, 'emote').length);
     await sleep(300);
     check('emote: a guest may send one; it is echoed to the sender and reaches others in the world', of(g1, 'emote').length === 1 && of(g2, 'emote')[0]?.id === id1 && of(g2, 'emote')[0]?.e === 0, JSON.stringify(of(g2, 'emote')));
-    check('emote: never reaches the library or a 골방', of(g3, 'emote').length === 0 && of(g4, 'emote').length === 0);
+    check('emote: never reaches either person in the library', of(g3, 'emote').length === 0 && of(g4, 'emote').length === 0);
     g3.send({ t: 'emote', e: 6 });
-    g4.send({ t: 'emote', e: 7 });
     await sleep(500);
-    check('emote: one sent in the library stays in the library; one sent in a 골방 goes nowhere', of(g3, 'emote').length === 1 && of(g2, 'emote').length === 1 && of(g4, 'emote').length === 0 && of(g1, 'emote').length === 1);
+    check('emote: a gesture in the library reaches its other reader and stays inside', of(g3, 'emote').length === 1 && of(g2, 'emote').length === 1 && of(g4, 'emote')[0]?.e === 6 && of(g1, 'emote').length === 1);
     g1.send({ t: 'emote', e: 8 });
     g1.send({ t: 'emote', e: -1 });
     g1.send({ t: 'emote', e: '1' });
@@ -404,27 +403,14 @@ try {
     step('emote: setup');
     const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const deskCtx = await browser.newContext(desktop);
-    const libCtx = await browser.newContext(desktop);
-    const roomCtx = await browser.newContext(desktop);
     const A = await phoneCtx.newPage();
     const B = await deskCtx.newPage();
-    const L = await libCtx.newPage();
-    const R = await roomCtx.newPage();
     const errors = [];
-    for (const [n, p] of [['A', A], ['B', B], ['L', L], ['R', R]]) p.on('pageerror', (e) => errors.push(`${n}: ${e}`));
+    for (const [n, p] of [['A', A], ['B', B]]) p.on('pageerror', (e) => errors.push(`${n}: ${e}`));
     await join(A, BASE, '폰손님', Q);
     await join(B, BASE, '데스크', Q);
-    await join(L, BASE, '도서관', Q);
-    await join(R, BASE, '골방이', Q);
     await teleport(A, FIRE);
     await teleport(B, { x: 53, z: -5 });
-    await L.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
-    await until(L, () => window.__WORLDS_DEBUG__.la.inLibrary);
-    const door = await R.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-    await teleport(R, door);
-    await until(R, () => document.getElementById('action-btn').textContent.includes('골방'));
-    await R.click('#action-btn');
-    await until(R, () => window.__WORLDS_DEBUG__.m3.closet === true);
     await sleep(800);
     const aId = (await debug(A)).net.id;
     const bId = (await debug(B)).net.id;
@@ -433,8 +419,6 @@ try {
 
     step('emote: wheel');
     check('😊 button shown in the world (phone and desktop)', (await A.isVisible('#emote-btn')) && (await B.isVisible('#emote-btn')));
-    check('no 😊 button inside the 골방', !(await R.isVisible('#emote-btn')));
-    check('😊 button shown inside the library', await L.isVisible('#emote-btn'));
     await A.tap('#emote-btn');
     await until(A, () => window.__WORLDS_DEBUG__.m4.emoteOpen === true);
     const items = await A.$$eval('#emote-grid .emote-item', (els) => els.map((e) => e.textContent));
@@ -461,7 +445,6 @@ try {
     check('the grid closes after firing; A sees its own bubble (server echo)', !(await debug(A)).m4.emoteOpen && (await debug(A)).net.emoteLog.some((e) => e.id === aId && e.e === 0));
     await B.screenshot({ path: resolve(shotDir, 'ev-emote-bubble-desktop.png') });
     await sleep(400);
-    check('…but not to the player in the library, nor the one in a 골방', (await debug(L)).net.emoteLog.length === 0 && (await debug(R)).net.emoteLog.length === 0);
     await until(B, (id) => !window.__WORLDS_DEBUG__.net.remotes.find((r) => r.id === id)?.emote, aId, 6000);
     check('the bubble goes away after about 3 s', true);
 
@@ -495,10 +478,24 @@ try {
     check('rate limit in the UI: 5 quick keys → 3 shown to others, a gentle toast', n1 - n0 === 3 && toast.includes('천천히'), `${n1 - n0} · ${toast}`);
 
     step('emote: library and seated');
-    await L.keyboard.press('8');
-    await until(L, () => window.__WORLDS_DEBUG__.net.emoteLog.some((e) => e.id === window.__WORLDS_DEBUG__.net.id && e.e === 7), null, 10000);
-    await sleep(400);
-    check('in the library: you see your own ❤️; the world does not', !(await debug(B)).net.emoteLog.some((e) => e.e === 7));
+    await A.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
+    await until(A, () => window.__WORLDS_DEBUG__.la.inLibrary);
+    await until(B, (id) => !window.__WORLDS_DEBUG__.la.renderedRemotes.includes(id), aId);
+    check('😊 button shown inside the library', await A.isVisible('#emote-btn'));
+    const countFrom = async (page, id) => (await debug(page)).net.emoteLog.filter(e => e.id === id).length;
+    const outdoorBefore = await countFrom(A, bId);
+    const senderBefore = await countFrom(B, bId);
+    await sleep(1600);
+    await B.keyboard.press('7');
+    await until(B, ({ id, before }) => window.__WORLDS_DEBUG__.net.emoteLog.filter(e => e.id === id).length > before, { id: bId, before: senderBefore });
+    await A.keyboard.press('8');
+    await until(A, () => window.__WORLDS_DEBUG__.net.emoteLog.some(e => e.id === window.__WORLDS_DEBUG__.net.id && e.e === 7));
+    check('the library reader does not receive the outdoor gesture', await countFrom(A, bId) === outdoorBefore);
+    check('in the library: you see your own ❤️; the world does not', !(await debug(B)).net.emoteLog.some(e => e.e === 7));
+    await A.evaluate(() => window.__WORLDS_TEST__.leaveLibrary());
+    await until(A, () => !window.__WORLDS_DEBUG__.la.inLibrary);
+    await teleport(A, FIRE);
+    await until(A, (id) => window.__WORLDS_DEBUG__.la.renderedRemotes.includes(id), bId);
     // seated on a log: bubble only, pose kept
     const seats = await B.evaluate(() => window.__WORLDS_TEST__.logSeats());
     const seat = seats.seats[2];
@@ -522,8 +519,6 @@ try {
     check('no page errors (emotes)', errors.length === 0, errors.slice(0, 3).join(' | '));
     await phoneCtx.close();
     await deskCtx.close();
-    await libCtx.close();
-    await roomCtx.close();
   }
 
   // ================================================================ campfire voice in the browser

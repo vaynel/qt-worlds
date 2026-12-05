@@ -15,7 +15,6 @@ interface WorldsDebug {
     id: string;
     name: string;
     remotes: { id: string; name: string; x: number; z: number; seat: number; visible: boolean; inside: boolean }[];
-    mats: (string | null)[];
     seat: number;
     nearCampfire: boolean;
     chatVisible: boolean;

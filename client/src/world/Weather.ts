@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMPFIRE, PRAYER_GARDEN, WEATHER_KINDS, type WeatherKind, type WeatherState } from '../../../shared/protocol';
+import { CAMPFIRE, WEATHER_KINDS, type WeatherKind, type WeatherState } from '../../../shared/protocol';
 import type { GraphicsQuality } from '../game/graphics';
 import type { CircleCollider } from './ChunkManager';
 import { LANDMARKS } from './config';
@@ -64,7 +64,7 @@ const QUALITY_SCALE: Record<GraphicsQuality, number> = { saver: 0.3, normal: 0.6
 const COVERED_SCALE = 0.3;
 const PETALS = 170;
 const LEAVES = 150;
-const FIREFLIES = 90;
+const FIREFLIES = 45;
 const CLOUDS_MAX = 28;
 /** Snow settles over ~3 min (heavy) / ~6 min, melts over ~12 min. Wet dries over ~4 min. */
 const SNOW_RATE = { snow: 1 / 360, heavySnow: 1 / 180 };
@@ -78,7 +78,7 @@ export interface WeatherFrame {
   dt: number;
   elapsed: number;
   camera: THREE.Camera;
-  /** The world scene is what is drawn (not the 골방 or the library). */
+  /** The world scene is what is drawn (outside the library). */
   outdoor: boolean;
   /** A sheet covers the screen (render on demand). */
   covered: boolean;
@@ -158,10 +158,8 @@ export class Weather {
     this.petals = new Particles({ mode: 'petal', max: PETALS, box: [36, 14, 36], size: [0.13, 0.1], color: 0xf7b7c9, color2: 0xffe1ea, opacity: 0.95, seed: 3 });
     this.leaves = new Particles({ mode: 'petal', max: LEAVES, box: [36, 14, 36], size: [0.2, 0.15], color: 0xd9732b, color2: 0xc8402e, opacity: 0.95, seed: 4 });
     this.fireflies = new Particles({ mode: 'firefly', max: FIREFLIES, box: [18, 2.2, 18], size: [0.32, 0.32], color: 0xd8ff8a, opacity: 1, seed: 5 });
-    const garden = LANDMARKS.find((l) => l.id === 'prayerGarden')!;
     const fire = LANDMARKS.find((l) => l.id === 'campfire')!;
-    this.fireflies.uniforms.uCenter.value.set(PRAYER_GARDEN.x, garden.height + 1.3, PRAYER_GARDEN.z);
-    this.fireflies.uniforms.uCenter2.value.set(CAMPFIRE.x, fire.height + 1.5, CAMPFIRE.z);
+    this.fireflies.uniforms.uCenter.value.set(CAMPFIRE.x, fire.height + 1.5, CAMPFIRE.z);
     this.fireflies.uniforms.uSway.value = 1.4;
     for (const p of [this.rain, this.snow, this.petals, this.leaves, this.fireflies]) this.group.add(p.mesh);
 

@@ -12,13 +12,11 @@ tiers and the deploy flow. Measured performance baselines are in `docs/perf/2026
 - **No secrets.** Never read `deploy/.env.live`, `deploy/.env.tunnel`, token or key files, or `~/.config/qt-worlds`.
   The repo is public. Templates are `deploy/.env.live.example` and `server/.env.example`.
 - **Worship screening (owner decision, 2026-12-03).** The outdoor screen beside the campfire shares a YouTube
-  song and request queue. Sound fades with distance and stops outside the area. Keep the three-button HUD and
-  the private 골방 free of a worship player.
+  song and request queue. Sound fades with distance and stops outside the area. Keep the three-button HUD free of a worship player.
 - **No monetization** (ads, payments, paid items) and **no AI/LLM APIs** in the product.
 - **Owner-decided designs stay as they are** unless the owner asks. For example:
-  - a meditation started outside the 골방 is recorded as "골방에서 묵상";
-  - the HUD is exactly 말씀 · 모임 · ⚙ (three buttons);
-  - the 골방 is the private meditation room with the cross, the candle and its ambience (no video screen).
+  - meditation is available anywhere through the daily letter or 말씀 → 오늘; sharing it as a lantern is optional;
+  - the HUD is exactly 말씀 · 모임 · ⚙ (three buttons).
 - **Privacy:** anonymous items never reveal their author to others, and no account id leaves the server. Consent
   (`TERMS_VERSION`) gates writes.
 - **Commits:** agents don't commit, push or deploy. The main session does. No `sudo` and no global installs.

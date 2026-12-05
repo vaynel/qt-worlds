@@ -2,7 +2,7 @@
 // For every tablet size: compact chat (≤50% width portrait, ≤40% landscape), no
 // overlaps (chat vs voice chip vs joystick vs HUD),
 // input visible above the simulated keyboard, send + receive, collapse, blur;
-// the 골방 room header and buttons on every size (no player since 2026-11-14).
+// the library exit and HUD on every size (no player since 2026-11-14).
 // Ports: 5182 preview, 5183 server.
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/m52-test.mjs
 import { resolve } from 'node:path';
@@ -55,10 +55,10 @@ try {
   friend.send({ t: 'state', x: near.x + 2, y: 3, z: near.z, yaw: 0, speed: 0 });
 
   let groupCode = null;
-  // Dev filter: M52_ONLY=chat|closet, M52_DEVICES=ipad-mini,phone
+  // Dev filter: M52_ONLY=chat|library, M52_DEVICES=ipad-mini,phone
   const only = process.env.M52_ONLY ?? '';
   const pick = (list) => (process.env.M52_DEVICES ? list.filter(([n]) => process.env.M52_DEVICES.split(',').includes(n)) : list);
-  for (const [name, w, h] of only === 'closet' ? [] : pick(TABLETS)) {
+  for (const [name, w, h] of only === 'library' ? [] : pick(TABLETS)) {
     step(name);
     const land = w > h;
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -132,7 +132,7 @@ try {
   }
 
   // ---------------------------------------------------------------- phone + desktop chat (no regressions)
-  for (const [name, w, h, touch] of only === 'closet' ? [] : pick([['phone', 390, 844, true], ['phone-s', 360, 740, true], ['desktop', 1280, 720, false]])) {
+  for (const [name, w, h, touch] of only === 'library' ? [] : pick([['phone', 390, 844, true], ['phone-s', 360, 740, true], ['desktop', 1280, 720, false]])) {
     step(`chat ${name}`);
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
     const p = await ctx.newPage();
@@ -174,23 +174,19 @@ try {
     await ctx.close();
   }
 
-  // ---------------------------------------------------------------- 골방 room UI (no player)
-  const ROOM_DEVICES = [...TABLETS, ['phone', 390, 844], ['desktop', 1280, 720]];
-  for (const [name, w, h] of only === 'chat' ? [] : pick(ROOM_DEVICES)) {
-    step(`closet ${name}`);
+  // ---------------------------------------------------------------- library UI (no player)
+  const LIBRARY_DEVICES = [...TABLETS, ['phone', 390, 844], ['desktop', 1280, 720]];
+  for (const [name, w, h] of only === 'chat' ? [] : pick(LIBRARY_DEVICES)) {
+    step(`library ${name}`);
     const touch = name !== 'desktop';
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
     const p = await ctx.newPage();
     await p.goto(BASE + Q);
-    await p.fill('#nickname', `골방${name}`.slice(0, 12));
+    await p.fill('#nickname', `책방${name}`.slice(0, 12));
     await p.click('#entry-submit');
     await until(p, () => window.__WORLDS_DEBUG__?.net?.status === 'online', null, 60000);
-    const door = await p.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-    await teleport(p, door);
-    await until(p, () => document.getElementById('action-btn').textContent.includes('골방'));
-    await p.keyboard.press('KeyE');
-    await until(p, () => window.__WORLDS_DEBUG__.m3.closet === true, null, 20000);
-    await sleep(900);
+    await p.evaluate(() => window.__WORLDS_TEST__.enterLibrary());
+    await p.locator('#library-exit').waitFor();
     const r = await p.evaluate(() => {
       const box = (sel) => {
         const e = document.querySelector(sel);
@@ -198,14 +194,14 @@ try {
         const b = e.getBoundingClientRect();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       };
-      return { meditate: box('#closet-meditate'), exit: box('#closet-exit'), head: box('.closet-head'), tools: box('#tools'), place: box('.place-card'), clock: box('.clock-card'), video: !!document.querySelector('iframe, #worship') };
+      return { exit: box('#library-exit'), tools: box('#tools'), place: box('.place-card'), clock: box('.clock-card'), video: !!document.querySelector('iframe, #worship') };
     });
     const inV = (b) => !!b && b.x >= -0.5 && b.y >= -0.5 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5;
-    const keys = ['meditate', 'exit', 'head', 'tools', 'place', 'clock'];
+    const keys = ['exit', 'tools', 'clock'];
     const hits = [];
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) if (overlaps(r[keys[i]], r[keys[j]])) hits.push(`${keys[i]}×${keys[j]}`);
-    check(`골방 ${name}: header, 묵상하기, 밖으로 나가기 on screen; nothing overlaps; no video`, ['meditate', 'exit', 'head'].every((k) => inV(r[k])) && hits.length === 0 && !r.video, hits.join(',') || JSON.stringify({ head: r.head, med: r.meditate }));
-    if (['ipad-mini', 'ipad-pro-land', 'phone', 'desktop'].includes(name)) await p.screenshot({ path: resolve(shotDir, `m52-closet-${name}.png`) });
+    check(`library ${name}: door exit and tools on screen, no overlaps or video`, keys.every((k) => inV(r[k])) && hits.length === 0 && !r.video, hits.join(',') || JSON.stringify(r.exit));
+    if (['ipad-mini', 'ipad-pro-land', 'phone', 'desktop'].includes(name)) await p.screenshot({ path: resolve(shotDir, `m52-library-${name}.png`) });
     await ctx.close();
   }
 } catch (err) {

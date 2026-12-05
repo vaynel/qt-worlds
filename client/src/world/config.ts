@@ -3,7 +3,7 @@
  * everything between them is procedural from the seed.
  */
 
-import { CAMPFIRE, LANTERN_HILL, LIBRARY, PLAZA as PLAZA_CENTRE, PRAYER_GARDEN, WORSHIP_SITE } from '../../../shared/protocol';
+import { CAMPFIRE, LANTERN_HILL, LIBRARY, PLAZA as PLAZA_CENTRE, WORSHIP_SITE } from '../../../shared/protocol';
 
 export const DEFAULT_SEED = 'worlds-v1';
 
@@ -18,7 +18,7 @@ export const WATER_LEVEL = 0;
 /** Deepest water the player may wade into before being blocked. */
 export const MAX_WADE_DEPTH = 0.35;
 
-export type LandmarkId = 'plaza' | 'prayerGarden' | 'campfire' | 'lanternHill' | 'closet' | 'library';
+export type LandmarkId = 'plaza' | 'campfire' | 'lanternHill' | 'library';
 
 export interface LandmarkDef {
   id: LandmarkId;
@@ -47,16 +47,6 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     height: 2.5,
   },
   {
-    id: 'prayerGarden',
-    name: '기도의 뜰',
-    blurb: '자리를 펴고 조용히 함께 기도하는 열린 뜰이에요.',
-    x: PRAYER_GARDEN.x,
-    z: PRAYER_GARDEN.z,
-    radius: 13,
-    falloff: 12,
-    height: 3,
-  },
-  {
     id: 'campfire',
     name: '모닥불 모임터',
     blurb: '모닥불 곁에 모이면 가까운 사람과 이야기할 수 있어요.',
@@ -75,16 +65,6 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     radius: 8,
     falloff: 30,
     height: 10,
-  },
-  {
-    id: 'closet',
-    name: '골방',
-    blurb: '나만 들어가는 기도의 방 입구예요. 곧 문이 열려요.',
-    x: -40,
-    z: 52,
-    radius: 8,
-    falloff: 12,
-    height: 3.5,
   },
   {
     id: 'library',
@@ -110,9 +90,7 @@ export const SCREENING_CLEARING = {
 };
 
 /**
- * Where a fresh player appears: just south of the plaza centre, facing north,
- * so the lantern hill sits on the horizon straight ahead with the prayer
- * garden and campfire to either side. The private room is tucked away behind.
+ * Where a fresh player appears: just south of the plaza centre, facing north toward the lantern hill.
  */
 export const SPAWN = { x: 0, z: 8, yaw: 0 };
 

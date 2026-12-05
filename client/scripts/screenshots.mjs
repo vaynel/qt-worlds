@@ -131,7 +131,7 @@ await capture('mobile-joystick-walk', mobile, '?time=16:00', async (page) => {
 });
 
 // Landmark close-ups (start next to each one).
-for (const at of ['prayerGarden', 'campfire', 'lanternHill', 'closet']) {
+for (const at of ['campfire', 'lanternHill', 'library']) {
   await capture(`landmark-${at}-day`, desktop, `?time=14:00&at=${at}`);
 }
 await capture('landmark-campfire-night', desktop, '?time=20:30&at=campfire');

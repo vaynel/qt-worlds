@@ -7,7 +7,7 @@ import type { RideGear, SeatKind } from '../../../shared/protocol';
 import { Avatar, seatHeight } from './Avatar';
 
 /** Standing up from a log or bench: step this far forward, clear of its colliders (a desk chair: step back from the table). */
-const STEP_OFF: Record<SeatKind, number> = { mat: 0, log: 0.85, bench: 0.8, desk: -0.75 };
+const STEP_OFF: Record<SeatKind, number> = { log: 0.85, bench: 0.8, desk: -0.75 };
 
 /** What the player walks on: the open world, or an interior (the library hall). */
 export interface Ground {
@@ -34,9 +34,9 @@ export class PlayerController {
   readonly velocity = new THREE.Vector3();
   readonly avatar = new Avatar();
   yaw = 0;
-  /** Seat index (prayer mat, campfire log or plaza bench, see seatKind) while seated, else -1. */
+  /** Seat index (reading desk, campfire log or plaza bench, see seatKind) while seated, else -1. */
   seat = -1;
-  seatKind: SeatKind = 'mat';
+  seatKind: SeatKind = 'log';
   private readonly wish = new THREE.Vector3();
 
   constructor(private world: Ground, x: number, z: number, yaw: number) {
@@ -54,18 +54,13 @@ export class PlayerController {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
-  /**
-   * Sit down: snap onto the seat and face its centre. On a mat that's the
-   * kneeling prayer pose; on a campfire log a relaxed sitting pose (the avatar
-   * root stays on the ground, the pose lifts the body onto the log).
-   */
-  sitAt(seat: number, x: number, z: number, yaw: number, kind: SeatKind = 'mat') {
+  sitAt(seat: number, x: number, z: number, yaw: number, kind: SeatKind) {
     this.seat = seat;
     this.seatKind = kind;
     this.position.set(x, this.world.groundHeight(x, z), z);
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
-    this.avatar.setSeated(true, kind === 'mat' ? 'pray' : 'sit', seatHeight(kind));
+    this.avatar.setSeated(true, 'sit', seatHeight(kind));
     this.avatar.setDeskReading(kind === 'desk');
     this.syncAvatar();
   }

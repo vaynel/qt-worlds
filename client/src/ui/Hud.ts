@@ -51,7 +51,6 @@ export class Hud {
   private readonly netStatus = $('net-status');
   private readonly actionBtn = $<HTMLButtonElement>('action-btn');
   private readonly toastEl = $('toast');
-  private readonly meditateBtn = $<HTMLButtonElement>('meditate-btn');
   private readonly letterBtn = $<HTMLButtonElement>('letter-btn');
   private readonly wordBtn = $<HTMLButtonElement>('btn-word');
   private readonly settingsBtn = $<HTMLButtonElement>('btn-settings');
@@ -131,9 +130,8 @@ export class Hud {
   }
 
   /** Wire a HUD button; taps never leak into camera drags. */
-  bind(which: 'meditate' | 'letter' | 'word' | 'settings' | 'groups', fn: () => void) {
+  bind(which: 'letter' | 'word' | 'settings' | 'groups', fn: () => void) {
     const btn = {
-      meditate: this.meditateBtn,
       letter: this.letterBtn,
       word: this.wordBtn,
       settings: this.settingsBtn,
@@ -145,11 +143,6 @@ export class Hud {
       fn();
       btn.blur();
     });
-  }
-
-  setMeditate(visible: boolean) {
-    if (this.meditateBtn.hidden === !visible) return;
-    this.meditateBtn.hidden = !visible;
   }
 
   setLetter(visible: boolean) {

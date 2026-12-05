@@ -398,24 +398,20 @@ try {
     const l1 = await A.json('POST', '/api/footprints/letter');
     const l2 = await A.json('POST', '/api/footprints/letter');
     check('letter: recorded once (same key)', l1.data.recorded === true && l2.data.recorded === false);
-    // Meditation at 기도의 뜰.
+    // Personal meditation in the word book.
     await A.json('PUT', `/api/wordbook/pages/${TODAY}`);
-    await A.json('POST', '/api/wordbook/meditations', { date: TODAY, place: '기도의 뜰', meditation: '주님은 나의 목자시니 내게 부족함이 없도다. 오늘도 쉴 만한 물가로 인도하심을 믿어요.' });
+    await A.json('POST', '/api/wordbook/meditations', { date: TODAY, place: P.MEDITATION_PLACE, meditation: '주님은 나의 목자시니 내게 부족함이 없도다. 오늘도 쉴 만한 물가로 인도하심을 믿어요.' });
     // B's public lantern; A reads it and prays.
     await B.json('PUT', `/api/wordbook/pages/${TODAY}`);
-    const bm = (await B.json('POST', '/api/wordbook/meditations', { date: TODAY, place: '골방', meditation: '나래의 묵상입니다' })).data;
+    const bm = (await B.json('POST', '/api/wordbook/meditations', { date: TODAY, place: P.MEDITATION_PLACE, meditation: '나래의 묵상입니다' })).data;
     const lantern = (await B.json('POST', '/api/lanterns', { meditationId: bm.id, visibility: 'public' })).data;
     await A.json('GET', `/api/lanterns/${lantern.id}`);
     await A.json('GET', `/api/lanterns/${lantern.id}`);
     await A.json('POST', `/api/lanterns/${lantern.id}/reactions`, { type: 'pray' });
-    // Pray on a mat (raw socket as A).
+    // Time spent in the library belongs to the account's own diary draft.
     const wa = await rawClient(WS, { nickname: 'x', test: true }, cookie(A));
-    const mat = P.MATS[0];
-    wa.send({ t: 'state', x: mat.x + 0.5, y: 3, z: mat.z, yaw: 0, speed: 0 });
-    await sleep(200);
-    wa.send({ t: 'sit', kind: 'mat', seat: 0 });
+    wa.send({ t: 'state', ...P.LIBRARY_SPAWN, y: 0, speed: 0, inside: 'library' });
     await sleep(2600);
-    wa.send({ t: 'stand' });
     // Reconnect: same minutes and same keys do not count twice.
     wa.ws.close();
     await sleep(300);
@@ -441,8 +437,8 @@ try {
     check('campfire chat really happened (and was heard)', heard);
     check('letter event stored exactly once after a reconnect', count("SELECT COUNT(*) n FROM footprints WHERE user_id = ? AND type = 'letter'", A.id) === 1);
     check('lantern read stored once (read twice)', count("SELECT COUNT(*) n FROM footprints WHERE user_id = ? AND type = 'lantern_read'", A.id) === 1);
-    const pray = count("SELECT COUNT(*) n FROM footprint_minutes WHERE user_id = ? AND kind = 'pray'", A.id);
-    check('prayer minutes on the mat recorded (per minute, no duplicates)', pray >= 1 && pray <= 2, `${pray}`);
+    const reading = count("SELECT COUNT(*) n FROM footprint_minutes WHERE user_id = ? AND kind = 'library'", A.id);
+    check('time spent in the library recorded once per minute', reading >= 1 && reading <= 2, `${reading}`);
     const fire = (() => {
       const d = db();
       try {
@@ -478,8 +474,8 @@ try {
     const text = draft.lines.map((l) => l.text).join('\n');
     const expect = [
       ['letter', /오늘의 말씀 편지를 열었어요/],
-      ['meditation', /기도의 뜰에서 말씀을 묵상하며 “주님은 나의 목자시니/],
-      ['mat prayer', /엔 기도의 뜰에서 \d+분 동안 기도했어요/],
+      ['meditation', /말씀을 묵상하며 “주님은 나의 목자시니/],
+      ['library visit', /이야기 도서관에 들렀어요/],
       ['lantern + pray', /한 성도의 등불을 읽으며 함께 기도했어요 🤲/],
       ['campfire', /모닥불에서 2명과 이야기를 나눴어요 🔥/],
       ['photo', /오늘의 풍경을 사진 1장에 담았어요 📸/],
@@ -544,21 +540,19 @@ try {
     await until(pa, (id) => window.__WORLDS_DEBUG__.la.renderedRemotes.includes(id), bId, 20000).catch(() => undefined);
     await until(pb, (id) => window.__WORLDS_DEBUG__.la.renderedRemotes.includes(id), aId, 20000).catch(() => undefined);
     check('insiders see each other (A sees B, B sees A)', (await la(pa)).renderedRemotes.includes(bId) && (await la(pb)).renderedRemotes.includes(aId));
-    // An outsider (raw guest in the world) and a 골방 user.
+    // Old clients cannot join the retired private room or send its local coordinates.
+    const obsolete = await rawClient(WS, { nickname: '구버전', v: P.PROTOCOL_VERSION - 1 });
+    check('retired client version is asked to refresh before entering the world', obsolete.closed === 4001 && of(obsolete, 'error').some(e => e.code === 'version') && !of(obsolete, 'welcome').length);
     const out = await rawClient(WS, { nickname: '밖손님', test: true });
-    const room = await rawClient(WS, { nickname: '골방손님', test: true });
-    room.send({ t: 'state', x: 0, y: 3, z: 8, yaw: 0, speed: 0, inside: 'room' });
-    await sleep(1500);
+    out.send({ t: 'state', x: 60, y: 3, z: 10, yaw: 0, speed: 0 });
+    out.send({ t: 'state', x: 3, y: 0, z: 4, yaw: 0, speed: 0, inside: 'room' });
+    await sleep(400);
     const snaps = of(out, 'snap');
     const lastOut = snaps[snaps.length - 1].players;
     const ia = lastOut.find((p) => p.id === aId);
-    const roomId = of(room, 'welcome')[0].id;
     check('outsider: library players hidden and their positions not sent', ia?.inside === true && ia.x === 0 && ia.z === 0, JSON.stringify(ia));
-    const ra = of(room, 'snap').at(-1).players;
-    check('골방 stays private: the 골방 user sees nobody, nobody sees them', ra.every((p) => p.id === roomId || p.inside === true));
-    await sleep(500);
-    check('insiders do not see the 골방 user', !(await la(pa)).renderedRemotes.includes(roomId) && !(await la(pb)).renderedRemotes.includes(roomId));
     const outId = of(out, 'welcome')[0].id;
+    check('retired room coordinates cannot move an outdoor player', of(out, 'error').some(e => e.code === 'bad_message') && lastOut.find(p => p.id === outId)?.x === 60);
     check('insiders do not see the outsider', !(await la(pa)).renderedRemotes.includes(outId));
     // Server check: no stepping into the library from far away.
     const far = await rawClient(WS, { nickname: '먼손님' });
@@ -567,7 +561,7 @@ try {
     far.send({ t: 'state', x: 0, y: 0, z: 4, yaw: 0, speed: 0, inside: 'library' });
     await sleep(300);
     check('server refuses entering the library away from its door', of(far, 'correct').length >= 1);
-    for (const c of [out, room, far]) c.ws.close();
+    for (const c of [out, far]) c.ws.close();
 
     step('desks');
     const lib = await pa.evaluate(() => window.__WORLDS_TEST__.library());
@@ -790,34 +784,6 @@ try {
     check('purge keeps the photo used in the diary', count('SELECT COUNT(*) n FROM screenshots WHERE id = ?', T.shot) === 1 && existsSync(SHOTS));
   }
 
-  // ================================================================ admin list screenshot, ban
-  if (run('api') || run('account')) {
-    step('admin ban');
-    const cStory = await C.json('POST', '/api/library/stories', { title: '다솜의 이야기', parts: ['처음 교회에 간 날이었어요', '찬양이 마음을 울렸어요', '지금은 매주 기다려요'], visibility: 'public' });
-    for (const r of [A, B, R1]) await r.json('POST', `/api/library/stories/${cStory.data.id}/report`, { reason: 'spam' });
-    await ADM.json('POST', `/api/admin/library/${cStory.data.id}`, { action: 'ban', days: 3 });
-    const banned = await C.json('POST', '/api/library/stories', { title: '금지 중', parts: ['쓸 수 없어야 해요 정말로', '', ''], visibility: 'public' });
-    check('admin 글쓰기 금지: C cannot write for 3 days (403)', banned.status === 403 && banned.data.error === 'story_banned');
-    check('…nor publish a diary', (await C.json('POST', '/api/diary', { lines: ['금지'] })).status === 403);
-    // Admin list screenshot (desktop admin browser).
-    const ctxAdm = await contextFor(browser, ADM, { viewport: { width: 1280, height: 720 } });
-    const padm = await ctxAdm.newPage();
-    padm.on('dialog', (d) => void d.accept());
-    await enterWorld(padm, Q('14:00') + '');
-    await until(padm, () => window.__WORLDS_DEBUG__.m8.admin === true, null, 15000);
-    await padm.evaluate(() => window.__WORLDS_TEST__.openSettings('admin'));
-    await padm.click('#settings-admin-library');
-    await padm.waitForSelector('#admin-library-list .admin-story');
-    const items = await padm.$$eval('#admin-library-list .admin-story', (els) => els.length);
-    check('admin 도서관 관리 lists reported/hidden books', items >= 2, `${items}`);
-    await padm.click('#admin-library-list .admin-story details summary').catch(() => undefined);
-    await sleep(400);
-    await padm.screenshot({ path: shotPath('admin-list') });
-    await padm.click('#admin-library-list .admin-story .admin-delete').catch(() => undefined);
-    await ctxAdm.close();
-    check('admin 삭제 via the UI removes the book', count('SELECT COUNT(*) n FROM stories WHERE id IN (?, ?)', T.anon, cStory.data.id) <= 1);
-  }
-
   // ================================================================ camera button layout
   if (run('layout') && pb) {
     step('camera button layout');
@@ -891,6 +857,37 @@ try {
       }
     }
     await tabletCtx.close();
+  }
+
+  await ctxA.close();
+  await ctxB?.close();
+
+  // ================================================================ admin list screenshot, ban
+  if (run('api') || run('account')) {
+    step('admin ban');
+    const cStory = await C.json('POST', '/api/library/stories', { title: '다솜의 이야기', parts: ['처음 교회에 간 날이었어요', '찬양이 마음을 울렸어요', '지금은 매주 기다려요'], visibility: 'public' });
+    for (const r of [A, B, R1]) await r.json('POST', `/api/library/stories/${cStory.data.id}/report`, { reason: 'spam' });
+    await ADM.json('POST', `/api/admin/library/${cStory.data.id}`, { action: 'ban', days: 3 });
+    const banned = await C.json('POST', '/api/library/stories', { title: '금지 중', parts: ['쓸 수 없어야 해요 정말로', '', ''], visibility: 'public' });
+    check('admin 글쓰기 금지: C cannot write for 3 days (403)', banned.status === 403 && banned.data.error === 'story_banned');
+    check('…nor publish a diary', (await C.json('POST', '/api/diary', { lines: ['금지'] })).status === 403);
+    // Admin list screenshot (desktop admin browser).
+    const ctxAdm = await contextFor(browser, ADM, { viewport: { width: 1280, height: 720 } });
+    const padm = await ctxAdm.newPage();
+    padm.on('dialog', (d) => void d.accept());
+    await enterWorld(padm, Q('14:00') + '');
+    await until(padm, () => window.__WORLDS_DEBUG__.m8.admin === true, null, 15000);
+    await padm.evaluate(() => window.__WORLDS_TEST__.openSettings('admin'));
+    await padm.click('#settings-admin-library');
+    await padm.waitForSelector('#admin-library-list .admin-story');
+    const items = await padm.$$eval('#admin-library-list .admin-story', (els) => els.length);
+    check('admin 도서관 관리 lists reported/hidden books', items >= 2, `${items}`);
+    await padm.click('#admin-library-list .admin-story details summary').catch(() => undefined);
+    await sleep(400);
+    await padm.screenshot({ path: shotPath('admin-list') });
+    await padm.click('#admin-library-list .admin-story .admin-delete').catch(() => undefined);
+    await ctxAdm.close();
+    check('admin 삭제 via the UI removes the book', count('SELECT COUNT(*) n FROM stories WHERE id IN (?, ?)', T.anon, cStory.data.id) <= 1);
   }
 
   // ================================================================ 📸 full-screen photo viewer
@@ -1056,7 +1053,7 @@ try {
     const ex = await A.json('GET', '/api/me/export');
     const data = ex.data;
     check('export: books (testimonies + diary) with content', data.library.books.some((b) => b.kind === 'diary' && b.parts.length > 0) && data.library.books.some((b) => b.kind === 'testimony'));
-    check('export: 발자취 events and minutes', data.footprints.events.some((e) => e.type === 'letter') && data.footprints.minutesByDay.some((m) => m.kind === 'pray'));
+    check('export: 발자취 events and minutes', data.footprints.events.some((e) => e.type === 'letter') && data.footprints.minutesByDay.some((m) => m.kind === 'library'));
     check('export: screenshots with the image itself', data.screenshots.length >= 1 && data.screenshots[0].image?.startsWith('data:image/webp;base64,'));
     const exB = (await B.json('GET', '/api/me/export')).data;
     check('export (B): 공감, 책갈피, books read, reports made, draft', exB.library.reactionsGiven.length >= 1 && exB.library.bookmarks.length >= 1 && exB.library.booksRead.length >= 1 && exB.library.reportsMade.length >= 1);

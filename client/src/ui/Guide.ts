@@ -20,16 +20,16 @@ const CARDS: readonly Card[] = [
     sub: '편지를 눌러 오늘의 말씀을 읽어요',
   },
   {
-    img: '/guide/closet.webp',
-    alt: '십자가가 걸린 따뜻한 골방에서 말씀 · 묵상 · 느낀 점 · 적용 순서의 묵상 카드가 열려 있어요',
-    title: '골방에서 조용히 묵상해요',
-    sub: '말씀 · 묵상 · 느낀 점 · 적용',
+    img: '/guide/meditation.webp',
+    alt: '오늘의 말씀 아래에 마음에 떠오른 생각을 적는 묵상 칸이 열려 있어요',
+    title: '말씀을 읽고 묵상을 적어요',
+    sub: '말씀 → 오늘 → 묵상하기',
   },
   {
     img: '/guide/lanterns.webp',
     alt: '저녁 등불 언덕에 사람들이 나눈 묵상 등불이 동그랗게 켜져 있어요',
-    title: '묵상을 등불로 나눠요',
-    sub: '등불을 읽고 함께 기도해 줘요',
+    title: '나누고 싶은 묵상은 등불로',
+    sub: '등불로 나누기를 눌러 밝혀요',
   },
   {
     img: '/guide/campfire.webp',

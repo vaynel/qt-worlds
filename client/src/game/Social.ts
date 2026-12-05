@@ -7,8 +7,6 @@ import {
   DESK_SEAT_COUNT,
   LOG_SEATS,
   LOG_SEAT_COUNT,
-  MATS,
-  MAT_COUNT,
   SIT_REACH,
   STATE_SEND_HZ,
   seatSpot,
@@ -22,13 +20,11 @@ import type { NetClient, NetStatus, Welcome } from '../net/NetClient';
 import { BubbleSlot, EmoteSlot, RemotePlayers, emoteGesture } from '../net/RemotePlayers';
 import type { ChatPanel } from '../ui/ChatPanel';
 import type { Hud } from '../ui/Hud';
-import type { World } from '../world/World';
 
 const nowSeconds = () => performance.now() / 1000;
 
 export interface SocialOptions {
   scene: THREE.Scene;
-  world: World;
   player: PlayerController;
   hud: Hud;
   chat: ChatPanel;
@@ -36,7 +32,7 @@ export interface SocialOptions {
   welcome: Welcome | null;
   shadows: boolean;
   isTouch: () => boolean;
-  /** Where the local player is: the open world, the 골방 ('room') or the library. */
+  /** Where the local player is: the open world or the library. */
   space: () => Space;
   /** 이야기 도서관 shelf counts pushed by the server. */
   onLibrary?: (shelves: BookcaseCounts) => void;
@@ -54,15 +50,9 @@ export interface SocialOptions {
   onLocalLook?: (look: import('../../../shared/protocol').Look | null) => void;
 }
 
-/**
- * Everything shared with other people: remote avatars, campfire chat and
- * prayer-garden mats. Works without a server too ("혼자 둘러보기"): mats are
- * then local-only and chat stays closed.
- */
 export class Social {
   readonly remotes: RemotePlayers;
   private readonly o: SocialOptions;
-  private mats: (string | null)[] = Array(MAT_COUNT).fill(null);
   /** Campfire log seats (LOG_SEATS order). */
   private logs: (string | null)[] = Array(LOG_SEAT_COUNT).fill(null);
   /** 중앙 광장 bench seats (BENCH_SEATS order). */
@@ -121,7 +111,6 @@ export class Social {
         },
         chat: (id, name, text) => this.receiveChat(id, name, text),
         emote: (id, e) => this.receiveEmote(id, e),
-        mats: (mats) => this.applyMats(mats),
         logs: (logs) => this.applyLogs(logs),
         benches: (benches) => this.applyBenches(benches),
         desks: (desks) => this.applyDesks(desks),
@@ -151,7 +140,6 @@ export class Social {
     this.localGuest = w.guest;
     this.o.onLocalLook?.(w.look);
     this.o.onLocalName?.(w.name, w.guest);
-    this.applyMats(w.mats);
     this.applyLogs(w.logs);
     this.applyBenches(w.benches);
     this.applyDesks(w.desks);
@@ -188,14 +176,6 @@ export class Social {
     }
   }
 
-  // ------------------------------------------------------------------ mats
-
-  private applyMats(mats: (string | null)[]) {
-    this.mats = Array.from({ length: MAT_COUNT }, (_, i) => (typeof mats[i] === 'string' ? mats[i] : null));
-    this.o.world.landmarks.setMatsOccupied(this.mats.map((m) => m !== null));
-    this.syncLocalSeat('mat');
-  }
-
   private applyLogs(logs: (string | null)[]) {
     this.logs = Array.from({ length: LOG_SEAT_COUNT }, (_, i) => (typeof logs[i] === 'string' ? logs[i] : null));
     this.syncLocalSeat('log');
@@ -212,7 +192,7 @@ export class Social {
   }
 
   private seatList(kind: SeatKind): (string | null)[] {
-    return kind === 'log' ? this.logs : kind === 'bench' ? this.benches : kind === 'desk' ? this.desks : this.mats;
+    return kind === 'log' ? this.logs : kind === 'bench' ? this.benches : this.desks;
   }
 
   /** Follow the server's word on where we sit (one list of seats changed). */
@@ -227,7 +207,7 @@ export class Social {
     }
   }
 
-  /** Nearest free mat, log or bench seat within reach (a little inside the server's). */
+  /** Nearest free desk, log or bench seat within reach (a little inside the server's). */
   private nearestFreeSeat(): { kind: SeatKind; index: number } | null {
     const p = this.o.player.position;
     let best: { kind: SeatKind; index: number } | null = null;
@@ -245,7 +225,6 @@ export class Social {
     const space = this.o.space();
     if (space === 'library') scan('desk', DESK_SEATS, this.desks);
     else if (space === 'world') {
-      scan('mat', MATS, this.mats);
       scan('log', LOG_SEATS, this.logs);
       scan('bench', BENCH_SEATS, this.benches);
     }
@@ -257,11 +236,11 @@ export class Social {
     if (this.o.player.seat >= 0) return touch ? '일어나기' : '일어나기 (E)';
     const seat = this.nearestFreeSeat();
     if (!seat) return null;
-    const label = seat.kind === 'log' ? '통나무에 앉기' : seat.kind === 'bench' ? '벤치에 앉기' : seat.kind === 'desk' ? '책상에 앉아 읽기' : '자리에 앉기';
+    const label = seat.kind === 'log' ? '통나무에 앉기' : seat.kind === 'bench' ? '벤치에 앉기' : '책상에 앉아 읽기';
     return touch ? label : `${label} (E)`;
   }
 
-  /** E key / action button: sit on the nearest free mat, log or bench seat, or stand up. */
+  /** E key / action button: sit on the nearest free desk, log or bench seat, or stand up. */
   toggleSeat() {
     const p = this.o.player;
     if (p.seat >= 0) {
@@ -271,7 +250,6 @@ export class Social {
       if (this.online) this.o.net!.stand();
       const list = this.seatList(kind);
       if (list[seat] === this.localId) list[seat] = null;
-      if (kind === 'mat') this.o.world.landmarks.setMatsOccupied(this.mats.map((m) => m !== null));
       // Tell the server where we stepped to right away.
       this.lastSent.t = 0;
       return;
@@ -286,8 +264,7 @@ export class Social {
       next[seat.index] = this.localId;
       if (seat.kind === 'log') this.applyLogs(next);
       else if (seat.kind === 'desk') this.applyDesks(next);
-      else if (seat.kind === 'bench') this.applyBenches(next);
-      else this.applyMats(next);
+      else this.applyBenches(next);
     } else {
       this.o.hud.toast('연결이 돌아오면 앉을 수 있어요.', nowSeconds());
     }
@@ -318,7 +295,6 @@ export class Social {
 
   /** Shown when the server echoes it back (so a rate-limited one shows for nobody). */
   sendEmote(e: number) {
-    if (this.o.space() === 'room') return;
     if (!this.online) {
       this.o.hud.toast(this.o.net ? '연결이 돌아오면 표현할 수 있어요.' : '함께 있을 때 표현할 수 있어요.', nowSeconds());
       return;
@@ -408,7 +384,6 @@ export class Social {
       id: this.localId,
       name: this.localName,
       remotes: this.remotes.describe(),
-      mats: [...this.mats],
       logs: [...this.logs],
       benches: [...this.benches],
       desks: [...this.desks],

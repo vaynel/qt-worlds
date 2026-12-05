@@ -33,7 +33,6 @@ export interface Welcome {
   name: string;
   seed: string;
   players: PlayerInfo[];
-  mats: (string | null)[];
   /** Campfire log seats (empty from servers older than M5.3). */
   logs: (string | null)[];
   /** Plaza bench seats (empty from servers older than M5.4). */
@@ -57,7 +56,6 @@ export interface NetHandlers {
   leave(id: string): void;
   snapshot(players: PlayerSnap[]): void;
   chat(id: string, name: string, text: string): void;
-  mats(mats: (string | null)[]): void;
   logs(logs: (string | null)[]): void;
   benches(benches: (string | null)[]): void;
   desks(desks: (string | null)[]): void;
@@ -214,9 +212,6 @@ export class NetClient {
       case 'chat':
         this.handlers.chat?.(msg.id, msg.name, msg.text);
         break;
-      case 'mats':
-        this.handlers.mats?.(msg.mats);
-        break;
       case 'logs':
         this.handlers.logs?.(msg.logs);
         break;
@@ -370,7 +365,6 @@ export class NetClient {
             name: msg.name,
             seed: msg.seed,
             players: msg.players ?? [],
-            mats: msg.mats ?? [],
             logs: Array.isArray(msg.logs) ? msg.logs : [],
             benches: Array.isArray(msg.benches) ? msg.benches : [],
             desks: Array.isArray(msg.desks) ? msg.desks : [],
@@ -416,9 +410,6 @@ export class NetClient {
           break;
         case 'slopeState':
           if (Array.isArray(msg.rides) && Number.isFinite(msg.now)) this.dispatch(msg);
-          break;
-        case 'mats':
-          if (Array.isArray(msg.mats)) this.dispatch(msg);
           break;
         case 'logs':
           if (Array.isArray(msg.logs)) this.dispatch(msg);
@@ -537,8 +528,7 @@ export class NetClient {
   }
 
   sit(kind: SeatKind, seat: number): void {
-    // Mats keep the legacy shape so an older server still understands them.
-    this.raw(kind === 'mat' ? ({ t: 'sit', mat: seat } as unknown as ClientMessage) : { t: 'sit', kind, seat });
+    this.raw({ t: 'sit', kind, seat });
   }
 
   stand(): void {

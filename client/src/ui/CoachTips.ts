@@ -25,7 +25,7 @@ const MARGIN = 8;
  * HUD pieces a tip must never cover (unless it points at one of them, and
  * then it sits beside it). Checked only while a tip is placed.
  */
-const CRITICAL = ['#tools', '.chat-head-btn', '.place-card', '.clock-card', '#prompt', '#action-btn', '#meditate-btn', '#letter-btn', '#chat-form', '#chat-pill', '#emote-btn', '#camera-btn', '#stick-base', '#closet-ui', '#library-exit', '.prop-dock', '.voice-chip'];
+const CRITICAL = ['#tools', '.chat-head-btn', '.place-card', '.clock-card', '#prompt', '#action-btn', '#letter-btn', '#chat-form', '#chat-pill', '#emote-btn', '#camera-btn', '#stick-base', '#library-exit', '.prop-dock', '.voice-chip'];
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;

@@ -157,26 +157,22 @@ try {
     await teleport(page, { x: 22, z: 10 });
     await page.evaluate(() => window.__WORLDS_TEST__.view(0.25, 0.12, -2));
     await until(page, () => ['flying', 'waiting'].includes(window.__WORLDS_DEBUG__.m3.letter), null, 30000);
-    await until(page, () => window.__WORLDS_DEBUG__.m3.letter === 'waiting', null, 30000);
+    await until(page, () => window.__WORLDS_DEBUG__.m3.letter === 'waiting', null, 120000);
     await page.evaluate(() => window.__WORLDS_TEST__.view(0.25, 0.14, -6));
     await sleep(1500);
     total += await shoot(browser, page, 'letter', { x: 140, y: 75, width: 800, height: 600 });
     await ctx.close();
   }
 
-  // 2. The 골방: cross, candle, and the meditation sheet open.
-  if (want('closet')) {
-    const { ctx, page } = await enter(browser, '19:30');
-    const door = await page.evaluate(() => window.__WORLDS_TEST__.closetDoor());
-    await teleport(page, { x: door.x, z: door.z + 1.2 });
-    await sleep(500);
-    await page.keyboard.press('KeyE');
-    await until(page, () => window.__WORLDS_DEBUG__.m3.closet === true, null, 20000);
-    await sleep(2500);
-    await page.click('#closet-meditate');
-    await until(page, () => window.__WORLDS_DEBUG__.m3.modal !== null, null, 10000);
-    await page.evaluate(() => document.querySelector('.overlay')?.classList.add('keep-shot'));
-    total += await shoot(browser, page, 'closet');
+  // 2. The actual 말씀 → 오늘 → 묵상하기 path, with the writing step open.
+  if (want('meditation')) {
+    const { ctx, page } = await enter(browser, '16:40');
+    await page.click('#btn-word');
+    await page.click('#today-meditate');
+    await page.click('.med-foot .primary');
+    await page.locator('#med-meditation').waitFor();
+    await page.evaluate(() => document.querySelector('.meditation-overlay')?.classList.add('keep-shot'));
+    total += await shoot(browser, page, 'meditation');
     await ctx.close();
   }
 
@@ -188,7 +184,7 @@ try {
     for (let i = 0; i < names.length; i++) {
       const a = await new Agent().login(`guide-l${i}`, names[i]);
       for (let k = 0; k < 2; k++) {
-        const m = await a.json('POST', '/api/wordbook/meditations', { date: today, place: '골방', meditation: texts[(i + k) % texts.length], feeling: '감사', application: '' });
+        const m = await a.json('POST', '/api/wordbook/meditations', { date: today, place: '말씀', meditation: texts[(i + k) % texts.length], feeling: '감사', application: '' });
         if (m.data?.id) await a.json('POST', '/api/lanterns', { meditationId: m.data.id, visibility: 'public' });
         // Books for the library shot.
         await a.json('POST', '/api/library/stories', { title: `${names[i]}의 감사 ${k + 1}`, parts: ['힘든 시간에 말씀을 붙들었어요.', '기도하며 조금씩 회복되었어요.', '이제는 매일 감사로 시작해요.'], visibility: 'public' });

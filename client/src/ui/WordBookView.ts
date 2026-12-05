@@ -1,4 +1,4 @@
-import type { WordPassage } from '../../../shared/protocol';
+import { MEDITATION_PLACE, type WordPassage } from '../../../shared/protocol';
 import { api, ApiError } from '../net/api';
 import { GuestRestricted, type MeditationEntry, type SavedLantern, type WordBookPage, type WordBookStore } from '../storage/WordBook';
 import { button, el, koreanDate, Modal } from './dom';
@@ -164,7 +164,7 @@ export class WordBookView {
     if (latest) {
       status.classList.add('done');
       const count = page!.meditations.length;
-      status.append(el('p', 'today-done', `✓ 오늘 ${latest.place}에서 묵상했어요${count > 1 ? ` · ${count}개` : ''}`), el('p', 'today-preview', preview(latest)));
+      status.append(el('p', 'today-done', `✓ 오늘 묵상했어요${count > 1 ? ` · ${count}개` : ''}`), el('p', 'today-preview', preview(latest)));
     } else if (this.store.kind === 'guest') {
       status.append(el('p', 'today-none', '로그인하면 오늘의 묵상을 말씀 책에 저장하고 등불로 나눌 수 있어요.'));
     } else {
@@ -280,7 +280,7 @@ export class WordBookView {
     note.dataset.id = m.id;
     const time = new Date(m.createdAt);
     const hh = time.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul' });
-    note.append(el('p', 'book-note-head', `${m.place}에서 · ${hh}${m.updatedAt && m.updatedAt !== m.createdAt ? ' · 고침' : ''}`));
+    note.append(el('p', 'book-note-head', `${m.place === MEDITATION_PLACE ? '묵상' : m.place + '에서'} · ${hh}${m.updatedAt && m.updatedAt !== m.createdAt ? ' · 고침' : ''}`));
     for (const [key, label] of FIELDS) {
       if (!m[key]) continue;
       const row = el('div', 'book-field');
@@ -315,7 +315,7 @@ export class WordBookView {
   }
 
   private edit(note: HTMLElement, m: MeditationEntry) {
-    note.replaceChildren(el('p', 'book-note-head', `${m.place}에서 쓴 묵상 고치기`));
+    note.replaceChildren(el('p', 'book-note-head', '묵상 고치기'));
     const areas = {} as Record<(typeof FIELDS)[number][0], HTMLTextAreaElement>;
     for (const [key, label] of FIELDS) {
       const area = el('textarea', 'med-input');

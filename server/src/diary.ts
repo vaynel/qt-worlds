@@ -1,4 +1,4 @@
-import { isPropId, PROPS } from '../../shared/protocol.js';
+import { MEDITATION_PLACE, isPropId, PROPS } from '../../shared/protocol.js';
 import type { FootprintEvent, FootprintMinute, MinuteKind } from './footprints.js';
 
 /**
@@ -87,9 +87,10 @@ export function diaryLines(events: FootprintEvent[], minutes: FootprintMinute[])
 
   const meds = of('meditation');
   meds.slice(0, 3).forEach((e, i) => {
-    const place = str(e.payload.place) || '골방';
+    const place = str(e.payload.place);
+    const where = place && place !== MEDITATION_PLACE ? `${place}에서 ` : '';
     const excerpt = str(e.payload.excerpt);
-    add(`med:${i}`, e.minute, excerpt ? `${place}에서 말씀을 묵상하며 “${excerpt}”라고 적었어요 ✍️` : `${place}에서 말씀을 묵상했어요 ✍️`);
+    add(`med:${i}`, e.minute, excerpt ? `${where}말씀을 묵상하며 “${excerpt}”라고 적었어요 ✍️` : `${where}말씀을 묵상했어요 ✍️`);
   });
   if (meds.length > 3) add('med:more', meds[3].minute, `그리고 ${meds.length - 3}번 더 묵상을 적었어요`);
 

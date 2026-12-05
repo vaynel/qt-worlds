@@ -6,7 +6,8 @@ export * from './slope.js';
  * (NodeNext) and the client bundles it with Vite.
  */
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+export const MEDITATION_PLACE = '말씀';
 
 /**
  * Version of 이용약관 + 개인정보처리방침 that sign-up consent refers to.
@@ -149,29 +150,18 @@ export function worshipVideoId(input: unknown): string | null {
 }
 
 export const LANTERN_HILL = { x: 6, z: -76 } as const;
-export const PRAYER_GARDEN = { x: -52, z: -16 } as const;
-export const MAT_RING_RADIUS = 5.2;
-export const MAT_COUNT = 8;
-/** How close you must stand to a mat to sit on it. */
+/** How close you must stand to claim a seat. */
 export const SIT_REACH = 2.2;
 
-export interface MatSpot {
+export interface SeatSpot {
   index: number;
   x: number;
   z: number;
-  /** Facing angle (0 = +z) toward the garden centre. */
+  /** Facing angle (0 = +z) in radians. */
   yaw: number;
 }
 
-export const MATS: readonly MatSpot[] = Array.from({ length: MAT_COUNT }, (_, index) => {
-  const a = (index / MAT_COUNT) * Math.PI * 2;
-  const x = PRAYER_GARDEN.x + Math.cos(a) * MAT_RING_RADIUS;
-  const z = PRAYER_GARDEN.z + Math.sin(a) * MAT_RING_RADIUS;
-  return { index, x, z, yaw: Math.atan2(PRAYER_GARDEN.x - x, PRAYER_GARDEN.z - z) };
-});
-
-/** What a player sits on: a prayer mat (기도의 뜰), a campfire log, a plaza bench or a library reading desk. */
-export type SeatKind = 'mat' | 'log' | 'bench' | 'desk';
+export type SeatKind = 'log' | 'bench' | 'desk';
 
 /**
  * 모닥불 log benches (Landmarks.buildCampfire builds the logs from these
@@ -191,7 +181,7 @@ export const LOG_SEAT_SPREAD = 0.5;
 export const LOG_SEAT_BACK = 0.02;
 export const LOG_SEAT_COUNT = LOG_COUNT * LOG_SEATS_PER_LOG;
 
-export interface LogSeat extends MatSpot {
+export interface LogSeat extends SeatSpot {
   /** Which log (0..LOG_COUNT-1). */
   log: number;
 }
@@ -245,7 +235,7 @@ export const BENCHES: readonly BenchDef[] = Array.from({ length: BENCH_COUNT }, 
   return { index, x, z, yaw: Math.atan2(PLAZA.x - x, PLAZA.z - z) };
 });
 
-export interface BenchSeat extends MatSpot {
+export interface BenchSeat extends SeatSpot {
   /** Which bench (0..BENCH_COUNT-1). */
   bench: number;
 }
@@ -264,11 +254,11 @@ export const BENCH_SEATS: readonly BenchSeat[] = Array.from({ length: BENCH_SEAT
 
 // ------------------------------------------------------------------ 이야기 도서관 (L-A)
 
-/** Interiors: the private 골방 ('room', nobody else is ever seen) and the shared library. */
-export type InteriorId = 'room' | 'library';
+/** Positions inside the shared library use a separate local coordinate frame. */
+export type InteriorId = 'library';
 export type Space = 'world' | InteriorId;
 
-/** The library building in the world (between 기도의 뜰 and 등불 언덕), door facing the plaza. */
+/** The library building in the world, door facing the plaza. */
 export const LIBRARY = { x: -27, z: -45 } as const;
 /** Outside door spot (3.6 m from the building centre toward the plaza). */
 export const LIBRARY_DOOR = (() => {
@@ -300,7 +290,7 @@ export const DESKS: readonly { index: number; x: number; z: number }[] = [
   { index: 0, x: -3.2, z: 0.6 },
   { index: 1, x: 3.2, z: 0.6 },
 ];
-export interface DeskSeat extends MatSpot {
+export interface DeskSeat extends SeatSpot {
   desk: number;
 }
 /** Two chairs on each long side, facing the table. */
@@ -312,15 +302,10 @@ export const DESK_SEATS: readonly DeskSeat[] = Array.from({ length: DESK_SEAT_CO
   return { index, desk: d.index, x: d.x + along, z: d.z + side * 0.92, yaw: side < 0 ? 0 : Math.PI };
 });
 
-const SEAT_COUNTS: Record<SeatKind, number> = { mat: MAT_COUNT, log: LOG_SEAT_COUNT, bench: BENCH_SEAT_COUNT, desk: DESK_SEAT_COUNT };
+const SEAT_COUNTS: Record<SeatKind, number> = { log: LOG_SEAT_COUNT, bench: BENCH_SEAT_COUNT, desk: DESK_SEAT_COUNT };
 
-export function seatSpot(kind: SeatKind, index: number): MatSpot | undefined {
-  return kind === 'log' ? LOG_SEATS[index] : kind === 'bench' ? BENCH_SEATS[index] : kind === 'desk' ? DESK_SEATS[index] : MATS[index];
-}
-
-/** Interior from a client frame: legacy `true` is the 골방. */
-export function parseInside(raw: unknown): InteriorId | undefined {
-  return raw === true || raw === 'room' ? 'room' : raw === 'library' ? 'library' : undefined;
+export function seatSpot(kind: SeatKind, index: number): SeatSpot | undefined {
+  return kind === 'log' ? LOG_SEATS[index] : kind === 'bench' ? BENCH_SEATS[index] : DESK_SEATS[index];
 }
 
 // ------------------------------------------------------------------ messages
@@ -381,7 +366,7 @@ export type ClientMessage =
   | ({ t: 'slope' } & SlopeAction)
   | ({ t: 'state' } & StatePayload)
   | { t: 'chat'; text: string }
-  /** Sit on a mat (legacy shape: { t: 'sit', mat }), a log or bench seat ({ t: 'sit', kind, seat }). */
+  /** Sit on a campfire log, plaza bench or library chair. */
   | { t: 'sit'; kind: SeatKind; seat: number }
   | { t: 'stand' }
   | { t: 'voiceJoin'; groupId: number }
@@ -410,10 +395,10 @@ export interface PlayerInfo {
 export interface PlayerSnap extends Omit<StatePayload, 'inside'> {
   rideGear?: RideGear;
   id: string;
-  /** Seat index while seated (mat, log, bench or desk, see seatKind), else -1. */
+  /** Seat index while seated (log, bench or desk, see seatKind), else -1. */
   seat: number;
-  /** Present when seated on a campfire log, plaza bench or library desk ('mat' is implied otherwise). */
-  seatKind?: 'log' | 'bench' | 'desk';
+  /** Present when seated. */
+  seatKind?: SeatKind;
   /**
    * Not in the viewer's space (another interior, or the world while the viewer is
    * inside): hide this avatar. Positions of hidden players are not sent (zeros).
@@ -429,7 +414,6 @@ export type ErrorCode =
   | 'version'
   | 'rate_limited'
   | 'not_near'
-  | 'mat_taken'
   | 'seat_taken'
   | 'too_many'
   | 'voice_not_member'
@@ -504,7 +488,6 @@ export type ServerMessage =
       name: string;
       seed: string;
       players: PlayerInfo[];
-      mats: (string | null)[];
       /** Campfire log seat occupancy (LOG_SEATS order). */
       logs?: (string | null)[];
       /** Plaza bench seat occupancy (BENCH_SEATS order). */
@@ -556,7 +539,6 @@ export type ServerMessage =
   | { t: 'look'; id: string; look: Look | null }
   | { t: 'snap'; players: PlayerSnap[] }
   | { t: 'chat'; id: string; name: string; text: string }
-  | { t: 'mats'; mats: (string | null)[] }
   | { t: 'logs'; logs: (string | null)[] }
   | { t: 'benches'; benches: (string | null)[] }
   /** Library reading desk seat occupancy (DESK_SEATS order). */
@@ -680,7 +662,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
     case 'state': {
       if (!finite(m.x, WORLD_LIMIT) || !finite(m.y, 1000) || !finite(m.z, WORLD_LIMIT)) return null;
       if (!finite(m.yaw, 1000) || !finite(m.speed, 100)) return null;
-      const inside = parseInside(m.inside);
+      const inside = m.inside;
+      if (inside !== undefined && inside !== false && inside !== 'library') return null;
       return { t: 'state', x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: Math.max(0, m.speed), ...(inside ? { inside } : {}) };
     }
     case 'chat':
@@ -690,9 +673,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
         const n = SEAT_COUNTS[m.kind];
         return Number.isInteger(m.seat) && (m.seat as number) >= 0 && (m.seat as number) < n ? { t: 'sit', kind: m.kind, seat: m.seat as number } : null;
       }
-      if (m.kind !== undefined && m.kind !== 'mat') return null;
-      const idx = m.seat ?? m.mat;
-      return Number.isInteger(idx) && (idx as number) >= 0 && (idx as number) < MAT_COUNT ? { t: 'sit', kind: 'mat', seat: idx as number } : null;
+      return null;
     }
     case 'stand':
       return { t: 'stand' };

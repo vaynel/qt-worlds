@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { BENCHES, BENCH_DEPTH, BENCH_LENGTH, BENCH_SEAT_HEIGHT, LIBRARY_DOOR, LOG_ANGLE0, LOG_COUNT, LOG_LENGTH, LOG_RADIUS, LOG_RING_RADIUS, MATS } from '../../../shared/protocol';
+import { BENCHES, BENCH_DEPTH, BENCH_LENGTH, BENCH_SEAT_HEIGHT, LIBRARY_DOOR, LOG_ANGLE0, LOG_COUNT, LOG_LENGTH, LOG_RADIUS, LOG_RING_RADIUS } from '../../../shared/protocol';
 import { LANDMARKS, PALETTE, type LandmarkDef, type LandmarkId } from './config';
 import type { CircleCollider } from './ChunkManager';
 import type { Heightfield } from './Heightfield';
 import { createLabelSprite } from './labels';
-import { mulberry32 } from './random';
 import { ShopStall } from './ShopStall';
 import { patchSurface } from './surface';
 
@@ -45,11 +44,8 @@ export class Landmarks {
   private readonly flames: THREE.Mesh[] = [];
   private readonly shadows: boolean;
   private night = 0;
-  private readonly matCandles: THREE.Group[] = [];
   private fireLight: { light: THREE.PointLight; day: number; night: number } | null = null;
 
-  /** Door position of the private room, used by the proximity prompt. */
-  readonly closetDoor = new THREE.Vector3();
   /** Outside door of 이야기 도서관 (shared numbers: the server checks it too). */
   readonly libraryDoor = new THREE.Vector3();
   /** 나눔 소품 가게 (M9) on the plaza. */
@@ -60,10 +56,8 @@ export class Landmarks {
     this.group.name = 'landmarks';
     const by = (id: LandmarkId) => LANDMARKS.find((l) => l.id === id)!;
     this.buildPlaza(by('plaza'));
-    this.buildPrayerGarden(by('prayerGarden'));
     this.buildCampfire(by('campfire'));
     this.buildLanternHill(by('lanternHill'));
-    this.buildCloset(by('closet'));
     this.buildLibrary(by('library'));
   }
 
@@ -192,77 +186,6 @@ export class Landmarks {
     return this.shopStall.visual;
   }
 
-  /** 기도의 뜰: an open hedge ring with mats laid toward the centre. */
-  private buildPrayerGarden(l: LandmarkDef) {
-    const h = l.height;
-    const rng = mulberry32(7);
-    const toPlaza = Math.atan2(-l.z, -l.x);
-    const ringR = 10;
-    const segments = 28;
-    for (let i = 0; i < segments; i++) {
-      const a = (i / segments) * Math.PI * 2;
-      // Leave four gaps; one faces the plaza.
-      const rel = Math.abs(Math.atan2(Math.sin(a - toPlaza), Math.cos(a - toPlaza)));
-      if (rel < 0.22 || Math.abs(rel - Math.PI / 2) < 0.16 || Math.abs(rel - Math.PI) < 0.16) continue;
-      const x = l.x + Math.cos(a) * ringR;
-      const z = l.z + Math.sin(a) * ringR;
-      this.add(new THREE.BoxGeometry(2.4, 0.9, 0.9), lambert(PALETTE.grassDeep), x, h + 0.42, z, { ry: -a + Math.PI / 2 });
-      this.colliders.push({ x, z, r: 1.0 });
-    }
-
-    // Entrance arch on the plaza side.
-    const ax = l.x + Math.cos(toPlaza) * ringR;
-    const az = l.z + Math.sin(toPlaza) * ringR;
-    const arch = new THREE.Group();
-    arch.position.set(ax, h, az);
-    arch.rotation.y = -toPlaza + Math.PI / 2;
-    for (const sx of [-1.4, 1.4]) {
-      this.add(new THREE.BoxGeometry(0.22, 2.8, 0.22), lambert(PALETTE.wood), sx, 1.4, 0, { parent: arch });
-      this.colliders.push({ x: ax + Math.cos(toPlaza + Math.PI / 2) * sx, z: az + Math.sin(toPlaza + Math.PI / 2) * sx, r: 0.2 });
-    }
-    this.add(new THREE.BoxGeometry(3.4, 0.24, 0.34), lambert(PALETTE.woodDark), 0, 2.9, 0, { parent: arch });
-    this.group.add(arch);
-
-    // Mats (돗자리) in a soft circle, each turned toward the centre tree.
-    // Positions come from the shared protocol so the server can validate seats.
-    // A small candle lights up beside a mat while someone prays on it.
-    const matColors = [0xe9cf9c, 0xd9b483, 0xeedcb5, 0xcfa776];
-    const candleGlow = this.glow(0xffc46b, 1.2, 2.4);
-    for (const spot of MATS) {
-      this.add(new THREE.BoxGeometry(1.1, 0.05, 1.7), lambert(matColors[spot.index % 4]), spot.x, h + 0.03, spot.z, {
-        ry: spot.yaw,
-        cast: false,
-      });
-      const candle = new THREE.Group();
-      const side = new THREE.Vector3(0.75, 0, 0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), spot.yaw);
-      candle.position.set(spot.x + side.x, h, spot.z + side.z);
-      this.add(new THREE.CylinderGeometry(0.07, 0.08, 0.26, 6), lambert(PALETTE.cream), 0, 0.13, 0, { parent: candle, cast: false });
-      this.add(new THREE.ConeGeometry(0.05, 0.14, 5), candleGlow, 0, 0.33, 0, { parent: candle, cast: false });
-      candle.visible = false;
-      this.group.add(candle);
-      this.matCandles.push(candle);
-    }
-
-    // Quiet centre: an olive-like tree on a low stone ring.
-    this.add(new THREE.CylinderGeometry(1.4, 1.5, 0.35, 10), lambert(PALETTE.stoneDark), l.x, h + 0.17, l.z);
-    this.add(new THREE.CylinderGeometry(0.18, 0.3, 2.2, 6), lambert(PALETTE.trunk), l.x, h + 1.3, l.z);
-    this.add(new THREE.IcosahedronGeometry(1.6, 0), lambert(0x93a867), l.x, h + 3.0, l.z);
-    this.add(new THREE.IcosahedronGeometry(1.1, 0), lambert(0xa6b878), l.x + 0.8, h + 2.6, l.z + 0.4);
-    this.colliders.push({ x: l.x, z: l.z, r: 1.6 });
-
-    // Flower clusters scattered inside the ring.
-    const flowerColors = [0xf4b6b6, 0xfff2d8, 0xf6d27a, 0xd7b8e8];
-    const flowerGeo = new THREE.IcosahedronGeometry(0.16, 0);
-    for (let i = 0; i < 46; i++) {
-      const a = rng() * Math.PI * 2;
-      const r = 2 + rng() * 7.2;
-      if (Math.abs(r - 5.2) < 1.1) continue; // keep the mats clear
-      this.add(flowerGeo, lambert(flowerColors[i % 4]), l.x + Math.cos(a) * r, h + 0.12, l.z + Math.sin(a) * r, { cast: false });
-    }
-
-    this.label(l, l.name, '함께 조용히 기도해요', h + 4.6);
-  }
-
   /** 모닥불 모임터: stone fire ring, log benches, flickering warm light. */
   private buildCampfire(l: LandmarkDef) {
     const h = l.height;
@@ -323,45 +246,6 @@ export class Landmarks {
     }
 
     this.label(l, l.name, '묵상을 등불로 밝혀요', top + 3.8);
-  }
-
-  /** 골방: a small cottage whose door will lead into the private room. */
-  private buildCloset(l: LandmarkDef) {
-    const h = l.height;
-    const house = new THREE.Group();
-    house.position.set(l.x, h, l.z);
-    const facing = Math.atan2(-l.x, -l.z); // door faces the plaza
-    house.rotation.y = facing;
-
-    this.add(new THREE.BoxGeometry(4.2, 0.3, 4.2), lambert(PALETTE.stoneDark), 0, 0.15, 0, { parent: house });
-    this.add(new THREE.BoxGeometry(3.6, 2.6, 3.6), lambert(PALETTE.cream), 0, 1.6, 0, { parent: house });
-    this.add(new THREE.ConeGeometry(3.3, 1.8, 4), lambert(PALETTE.terracotta), 0, 3.8, 0, { parent: house, ry: Math.PI / 4 });
-    this.add(new THREE.BoxGeometry(0.4, 1.2, 0.4), lambert(PALETTE.stoneDark), 1.0, 4.0, -0.6, { parent: house });
-    // Door (front = +z in local space) with a warm window beside it.
-    this.add(new THREE.BoxGeometry(1.0, 1.8, 0.1), lambert(PALETTE.woodDark), 0, 1.2, 1.82, { parent: house });
-    this.add(new THREE.SphereGeometry(0.06, 6, 4), lambert(PALETTE.lantern), 0.35, 1.2, 1.9, { parent: house, cast: false });
-    const windowMat = this.glow(0xffd28a, 0.3, 1.5);
-    this.add(new THREE.BoxGeometry(0.7, 0.6, 0.08), windowMat, 1.2, 1.9, 1.82, { parent: house, cast: false });
-    this.add(new THREE.BoxGeometry(0.08, 0.6, 3.0), windowMat, 1.82, 1.9, 0, { parent: house, cast: false });
-    // Step stones to the door.
-    for (let i = 0; i < 4; i++) {
-      this.add(new THREE.CylinderGeometry(0.4, 0.45, 0.1, 7), lambert(PALETTE.stone), (i % 2) * 0.3 - 0.15, 0.05, 2.6 + i * 1.0, { parent: house, cast: false });
-    }
-    this.group.add(house);
-
-    // Lantern by the door so it reads at night.
-    const side = new THREE.Vector3(-1.6, 0, 2.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing);
-    this.lampPost(l.x + side.x, l.z + side.z, h, 1.8);
-
-    // Box-ish collision from a few circles.
-    for (const [ox, oz] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      const v = new THREE.Vector3(ox * 0.9, 0, oz * 0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing);
-      this.colliders.push({ x: l.x + v.x, z: l.z + v.z, r: 1.55 });
-    }
-    const door = new THREE.Vector3(0, 0, 2.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing);
-    this.closetDoor.set(l.x + door.x, h, l.z + door.z);
-
-    this.label(l, l.name, '나만의 기도 방 (입구)', h + 5.0);
   }
 
   /** 📚 이야기 도서관: a small stone hall with a gabled roof, warm arched windows and a book sign. */
@@ -432,11 +316,6 @@ export class Landmarks {
   }
 
   // ---------------------------------------------------------------- runtime
-
-  /** Show which prayer mats are taken (true = occupied). */
-  setMatsOccupied(occupied: readonly boolean[]) {
-    this.matCandles.forEach((candle, i) => (candle.visible = !!occupied[i]));
-  }
 
   setNight(night: number) {
     this.night = night;

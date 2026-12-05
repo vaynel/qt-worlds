@@ -10,14 +10,13 @@ import * as THREE from 'three';
  *  - rain:    camera-centred box, fall and wrap, streaks stretched along the (wind-slanted) velocity
  *  - flake:   camera-centred box, slow fall with sway, soft round dots (snow)
  *  - petal:   camera-centred box, tumbling two-tone quads (cherry petals, autumn leaves)
- *  - firefly: two fixed places, wandering glow points that pulse (additive)
+ *  - firefly: around the campfire, wandering glow points that pulse (additive)
  */
 export type ParticleMode = 'rain' | 'flake' | 'petal' | 'firefly';
 
 const VERT = /* glsl */ `
 uniform float uTime;
 uniform vec3 uCenter;
-uniform vec3 uCenter2;
 uniform vec3 uBox;
 uniform vec3 uVel;
 uniform vec2 uSize;
@@ -32,8 +31,7 @@ void main() {
   vec2 corner = position.xy;
   float speed = 0.75 + 0.5 * aSeed.w;
 #ifdef FIREFLY
-  vec3 c = aSeed.w < 0.5 ? uCenter : uCenter2;
-  vec3 p = c + (aSeed.xyz - 0.5) * uBox;
+  vec3 p = uCenter + (aSeed.xyz - 0.5) * uBox;
   p += vec3(sin(uTime * 0.31 + aSeed.w * 40.0), sin(uTime * 0.53 + aSeed.x * 30.0) * 0.4, cos(uTime * 0.27 + aSeed.z * 50.0)) * uSway;
   vFade = 1.0;
 #else
@@ -116,7 +114,6 @@ export class Particles {
   readonly uniforms: {
     uTime: { value: number };
     uCenter: { value: THREE.Vector3 };
-    uCenter2: { value: THREE.Vector3 };
     uBox: { value: THREE.Vector3 };
     uVel: { value: THREE.Vector3 };
     uSize: { value: THREE.Vector2 };
@@ -149,7 +146,6 @@ export class Particles {
     this.uniforms = {
       uTime: { value: 0 },
       uCenter: { value: new THREE.Vector3() },
-      uCenter2: { value: new THREE.Vector3() },
       uBox: { value: new THREE.Vector3(...o.box) },
       uVel: { value: new THREE.Vector3(0, -1, 0) },
       uSize: { value: new THREE.Vector2(...o.size) },

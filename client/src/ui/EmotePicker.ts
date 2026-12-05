@@ -4,7 +4,7 @@ import { button, el } from './dom';
 /**
  * 표현: a small round 😊 button in the bottom-right action cluster and a
  * compact 4×2 grid of the eight emotes above it. Desktop keys 1–8 fire
- * directly (Game forwards them). Hidden in the 골방 (private) by CSS.
+ * directly (Game forwards them).
  */
 export class EmotePicker {
   readonly btn: HTMLButtonElement;

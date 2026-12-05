@@ -11,7 +11,6 @@ import {
   LIBRARY_ENTER_REACH,
   LOG_SEAT_COUNT,
   type Space,
-  MAT_COUNT,
   seatSpot,
   type SeatKind,
   PROTOCOL_VERSION,
@@ -135,7 +134,7 @@ export interface RoomOptions {
 const round = (v: number) => Math.round(v * 100) / 100;
 
 /**
- * One shared world. The server owns the player list, display names, mat
+ * One shared world. The server owns the player list, display names, seat
  * occupancy and who may hear whom; clients own their own movement (validated
  * for shape and range only, see known issues).
  */
@@ -143,7 +142,6 @@ export class Room implements RoomEvents, ShopEvents {
   private readonly clients = new Map<string, Client>();
   private readonly slopes = new SlopeRuns();
   private slopeSteeringChanged = false;
-  private readonly mats: (string | null)[] = Array(MAT_COUNT).fill(null);
   /** Campfire log seats (LOG_SEATS order). */
   private readonly logs: (string | null)[] = Array(LOG_SEAT_COUNT).fill(null);
   /** 중앙 광장 bench seats (BENCH_SEATS order). */
@@ -170,7 +168,7 @@ export class Room implements RoomEvents, ShopEvents {
 
   /**
    * 발자취 presence: once per sample, every signed-in player's minute counts as
-   * time here, and as prayer (on a mat), campfire (with how many others were
+   * time here, and as campfire (with how many others were
    * there; never what was said), voice room or library time. Stored per minute,
    * so several tabs or a reconnect never count twice.
    */
@@ -182,7 +180,6 @@ export class Room implements RoomEvents, ShopEvents {
     for (const c of this.clients.values()) {
       if (!c.joined || c.userId === null) continue;
       fp.minute(c.userId, 'play');
-      if (c.seat >= 0 && c.seatKind === 'mat') fp.minute(c.userId, 'pray');
       if (this.nearCampfire(c)) fp.minute(c.userId, 'fire', fire - 1);
       // Campfire voice is already campfire time ('fire'); 'voice' is the group prayer rooms.
       if (c.voiceGroup !== null && c.voiceGroup !== CAMPFIRE_VOICE_ROOM) fp.minute(c.userId, 'voice');
@@ -213,7 +210,7 @@ export class Room implements RoomEvents, ShopEvents {
       baseName: '',
       state: { ...SPAWN },
       seat: -1,
-      seatKind: 'mat',
+      seatKind: 'bench',
       buckets: {
         state: new TokenBucket(30, 25),
         chat: new TokenBucket(3, 0.5),
@@ -416,7 +413,7 @@ export class Room implements RoomEvents, ShopEvents {
         const from = spaceOf(client);
         const to: Space = msg.inside ?? 'world';
         if (from !== to) {
-          // Stepping into the library: only from its door (the 골방 keeps the old trust model).
+          // Stepping into the library: only from its door.
           if (to === 'library' && from === 'world' && !client.testClient && Math.hypot(client.state.x - LIBRARY_DOOR.x, client.state.z - LIBRARY_DOOR.z) > LIBRARY_ENTER_REACH) {
             const s0 = client.state;
             this.send(client, { t: 'correct', x: s0.x, y: s0.y, z: s0.z });
@@ -467,9 +464,7 @@ export class Room implements RoomEvents, ShopEvents {
         const list = this.seats(msg.kind);
         const owner = list[msg.seat];
         if (owner && owner !== client.id) {
-          return msg.kind === 'mat'
-            ? this.error(client, 'mat_taken', '이미 다른 분이 앉아 있어요.')
-            : this.error(client, 'seat_taken', '이미 다른 분이 앉아 있어요.');
+          return this.error(client, 'seat_taken', '이미 다른 분이 앉아 있어요.');
         }
         // Desks are inside the library; every other seat is out in the world.
         const space = spaceOf(client);
@@ -482,7 +477,7 @@ export class Room implements RoomEvents, ShopEvents {
         client.seatKind = msg.kind;
         client.state = { ...client.state, x: spot.x, z: spot.z, yaw: spot.yaw, speed: 0 };
         this.broadcastSeats(msg.kind);
-        if (client.userId !== null && msg.kind !== 'mat') {
+        if (client.userId !== null) {
           const now = Date.now();
           this.options.footprints?.event(client.userId, 'sit', `${msg.kind}:${seoulDate()}:${Math.floor(now / 60_000)}`, { kind: msg.kind }, now);
         }
@@ -550,12 +545,10 @@ export class Room implements RoomEvents, ShopEvents {
 
   /**
    * Everyone in the same space sees it (the sender too: the echo is what shows
-   * it, so a rate-limited emote never appears for anyone). A 골방 is private:
-   * nothing leaves it. 발자취 keeps only that it happened.
+   * it, so a rate-limited emote never appears for anyone). 발자취 keeps only that it happened.
    */
   private emote(client: Client, e: number) {
     const space = spaceOf(client);
-    if (space === 'room') return;
     const data = JSON.stringify({ t: 'emote', id: client.id, e } satisfies ServerMessage);
     this.options.stats?.bump('emote');
     for (const c of this.clients.values()) {
@@ -775,7 +768,6 @@ export class Room implements RoomEvents, ShopEvents {
       name,
       seed: this.options.seed,
       players,
-      mats: [...this.mats],
       logs: [...this.logs],
       benches: [...this.benches],
       desks: [...this.desks],
@@ -1028,14 +1020,13 @@ export class Room implements RoomEvents, ShopEvents {
   }
 
   private seats(kind: SeatKind): (string | null)[] {
-    return kind === 'log' ? this.logs : kind === 'bench' ? this.benches : kind === 'desk' ? this.desks : this.mats;
+    return kind === 'log' ? this.logs : kind === 'bench' ? this.benches : this.desks;
   }
 
   private broadcastSeats(kind: SeatKind): void {
     if (kind === 'log') this.broadcast({ t: 'logs', logs: [...this.logs] });
     else if (kind === 'desk') this.broadcast({ t: 'desks', desks: [...this.desks] });
-    else if (kind === 'bench') this.broadcast({ t: 'benches', benches: [...this.benches] });
-    else this.broadcast({ t: 'mats', mats: [...this.mats] });
+    else this.broadcast({ t: 'benches', benches: [...this.benches] });
   }
 
   /** Stand up (stand message, disconnect): the seat is free again for everyone. */
@@ -1061,7 +1052,7 @@ export class Room implements RoomEvents, ShopEvents {
 
   /**
    * One snapshot per space: people in the open world see the world, people in
-   * the library see each other, and nobody sees into a 골방. Players outside
+   * the library see each other. Players outside
    * the viewer's space are sent only as hidden (`inside`) with no position.
    */
   private broadcastSnapshot(): void {
@@ -1074,7 +1065,7 @@ export class Room implements RoomEvents, ShopEvents {
       for (const c of this.clients.values()) {
         if (!c.joined) continue;
         const s = c.state;
-        if (space === 'room' || spaceOf(c) !== space) {
+        if (spaceOf(c) !== space) {
           players.push({ id: c.id, x: 0, y: 0, z: 0, yaw: 0, speed: 0, seat: -1, inside: true });
           continue;
         }
@@ -1087,7 +1078,7 @@ export class Room implements RoomEvents, ShopEvents {
           speed: round(s.speed),
           seat: c.seat,
           ...(c.rideGear ? { rideGear: c.rideGear } : {}),
-          ...(c.seat >= 0 && c.seatKind !== 'mat' ? { seatKind: c.seatKind } : {}),
+          ...(c.seat >= 0 ? { seatKind: c.seatKind } : {}),
         });
       }
       data = JSON.stringify({ t: 'snap', players } satisfies ServerMessage);

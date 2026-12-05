@@ -19,8 +19,6 @@ export interface DevotionOptions {
   hud: Hud;
   audio: AudioEngine;
   store: WordBookStore;
-  /** Where the player could meditate right now, or null. */
-  meditationPlace: () => MeditationPlace | null;
   cameraYaw: () => number;
   now: () => number;
   needLogin: (reason: string) => void;
@@ -69,7 +67,7 @@ export class Devotion {
     this.meditation.onSaved((place) => {
       this.lastSaved = place;
       this.savedCount++;
-      o.hud.toast(`${place}에서의 묵상을 말씀 책에 담았어요.`, o.now(), 4);
+      o.hud.toast('묵상을 나의 말씀 책에 담았어요.', o.now(), 4);
       if (this.backToBook) void this.openBook('today');
       this.backToBook = false;
     });
@@ -174,7 +172,6 @@ export class Devotion {
 
   /**
    * ✍️ 묵상하기 from today's word (letter page or 말씀 → 오늘): works anywhere.
-   * The place follows where I am (골방 / 기도의 뜰 mat), otherwise 골방.
    */
   meditateToday(fromBook: boolean) {
     if (!this.word) {
@@ -183,22 +180,7 @@ export class Devotion {
     }
     this.backToBook = fromBook;
     void this.o.store.saveWord(this.word);
-    this.meditation.open(this.word, this.o.meditationPlace() ?? '골방');
-  }
-
-  meditate() {
-    const place = this.o.meditationPlace();
-    if (!this.word) {
-      this.o.hud.toast('오늘의 말씀이 도착하면 묵상할 수 있어요.', this.o.now());
-      return;
-    }
-    if (!place) {
-      this.o.hud.toast('골방이나 기도의 뜰 자리에 앉으면 묵상할 수 있어요.', this.o.now());
-      return;
-    }
-    this.backToBook = false;
-    void this.o.store.saveWord(this.word);
-    this.meditation.open(this.word, place);
+    this.meditation.open(this.word);
   }
 
   /** The 말씀 책 tab while it is open (tests). */

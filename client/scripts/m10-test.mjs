@@ -2,7 +2,7 @@
 // 말씀 opens 📖 나의 말씀 책 on [오늘] (verse, ✓ status, 묵상하기, 등불로 나누기),
 // [지난 말씀] / [담아 둔 묵상] still work, the daily letter still arrives once,
 // and ⚙ is a two-level menu (꾸미기, 소리, 알림, 계정, 앱 설치, 사용 안내, 약관, 관리).
-// Serves the built client (client/dist) from its own server on TEST_SERVER_PORT (default 5191).
+// Serves the built client (client/dist) from its own server on TEST_SERVER_PORT (default 5182).
 //   cd client && npm run build && (cd ../server && npm run build) && node scripts/m10-test.mjs
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,7 +31,7 @@ import {
 } from './lib/harness.mjs';
 import { overlaps } from './lib/tablet.mjs';
 
-const PORT = Number(process.env.TEST_SERVER_PORT ?? 5191);
+const PORT = Number(process.env.TEST_SERVER_PORT ?? 5182);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const DAY = '2026-11-08';
 const Q = (extra = '') => `?test=1&shadows=0&time=13:00&date=${DAY}&noguide=1${extra}`;
@@ -196,7 +196,7 @@ try {
   step('today meditate');
   await M.tap('#today-meditate');
   await waitModal(M, '묵상하기');
-  check('묵상하기 from [오늘] opens the meditation sheet (outside: 골방 by default)', (await M.textContent('.med-place')).includes('골방'));
+  check('묵상하기 from [오늘] opens the meditation sheet anywhere', (await M.textContent('.med-place')) === '오늘의 묵상');
   await M.tap('.med-foot .primary');
   await M.fill('#med-meditation', '말씀 책 오늘 탭에서 쓴 묵상이에요');
   await M.tap('.med-foot .primary');
@@ -207,7 +207,7 @@ try {
   await waitModal(M, '나의 말씀 책');
   await until(M, () => document.querySelector('#today-status')?.classList.contains('done'), null, 10000);
   const status = await M.textContent('#today-status');
-  check('after saving, [오늘] shows "✓ 오늘 골방에서 묵상했어요" with a preview', (await m10(M)).bookTab === 'today' && status.includes('✓ 오늘 골방에서 묵상했어요') && status.includes('말씀 책 오늘 탭에서'), status);
+  check('after saving, [오늘] shows "✓ 오늘 묵상했어요" with a preview', (await m10(M)).bookTab === 'today' && status.includes('✓ 오늘 묵상했어요') && status.includes('말씀 책 오늘 탭에서'), status);
   await sleep(400);
   await shot(M, 'word-today-done-phone');
 
@@ -225,7 +225,7 @@ try {
   await M.waitForSelector('.book-note');
   const tabOk = await until(M, () => window.__WORLDS_DEBUG__.m10.bookTab === 'mine', null, 5000).then(() => true, () => false);
   const past = await M.textContent('.book');
-  const pastParts = { tabOk, place: past.includes('골방에서'), text: past.includes('오늘 한 사람에게'), edit: await M.isVisible('.note-edit'), unshare: await M.isVisible('.note-unshare') };
+  const pastParts = { tabOk, note: (await M.textContent('.book-note-head')).startsWith('묵상 ·'), text: past.includes('오늘 한 사람에게'), edit: await M.isVisible('.note-edit'), unshare: await M.isVisible('.note-unshare') };
   check('[지난 말씀]: the day’s page with my meditation, edit/delete and 등불 내리기', Object.values(pastParts).every(Boolean), JSON.stringify(pastParts));
   // Someone else's lantern, kept with 기록하기 (API), shows under 담아 둔 묵상.
   const octx = await newContext(desktop);
@@ -233,7 +233,7 @@ try {
   await loginJoin(O, BASE, 'm10-other', '다른이', Q());
   const lid = await O.evaluate(async (day) => {
     const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-    const m = await post('/api/wordbook/meditations', { date: day, place: '기도의 뜰', meditation: '다른 분이 나눈 묵상', feeling: '', application: '' });
+    const m = await post('/api/wordbook/meditations', { date: day, place: '말씀', meditation: '다른 분이 나눈 묵상', feeling: '', application: '' });
     const id = m.meditation?.id ?? m.id;
     const l = await post('/api/lanterns', { meditationId: Number(id), visibility: 'public' });
     return l.id ?? l.lantern?.id;
