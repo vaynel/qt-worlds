@@ -9,6 +9,14 @@
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
+        <!-- Browser Helper enables or disables this component on each launch on API 25+. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data
+                android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
+                android:value="https://qt.log2u.me/" />
+        </activity>
         <activity
             android:name=".WorldsLauncherActivity"
             android:exported="true">

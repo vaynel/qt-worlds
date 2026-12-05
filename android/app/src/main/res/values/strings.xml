@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">QT 월드</string>
+    <string name="browser_required">QT 월드를 열려면 웹 브라우저가 필요해요. Chrome이나 다른 브라우저를 설치하거나 사용 설정한 뒤 다시 열어 주세요.</string>
     <string name="asset_statements" translatable="false">[{
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {\"namespace\": \"web\", \"site\": \"https://qt.log2u.me\"}
