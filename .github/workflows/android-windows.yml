@@ -1,0 +1,50 @@
+name: Android Windows build
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare Android SDK
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if (!(Test-Path "$sdk\platforms\android-36\android.jar") -or !(Test-Path "$sdk\build-tools\35.0.0\aapt.exe")) {
+            $env:JAVA_HOME = $env:JAVA_HOME_21_X64
+            & "$sdk\cmdline-tools\latest\bin\sdkmanager.bat" 'platforms;android-36' 'build-tools;35.0.0'
+            exit $LASTEXITCODE
+          }
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build with the Windows script
+        run: .\android\build.ps1
+
+      - name: Test the Android launcher
+        working-directory: android
+        run: .\gradlew.bat :app:testDebugUnitTest
+
+      - name: Verify the debug APK
+        run: |
+          $apk = 'android\app\build\outputs\apk\debug\app-debug.apk'
+          $tools = "$env:ANDROID_HOME\build-tools\35.0.0"
+          & "$tools\apksigner.bat" verify $apk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = & "$tools\aapt.exe" dump badging $apk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!($manifest -match "^package: name='me\.log2u\.qt\.worlds\.debug'")) { throw 'Unexpected package name' }
+          if (!($manifest -match "^launchable-activity: name='me\.log2u\.qt\.worlds\.WorldsLauncherActivity'")) { throw 'Missing QT World launcher' }

@@ -36,6 +36,35 @@ xcrun simctl list devices available
 
 [안드로이드 프로젝트](../android)는 Google의 Android Browser Helper로 기기의 브라우저에서 월드 입구(`https://qt.log2u.me/`)를 연다. 홈 아이콘으로 시작하며 외부 링크는 휴대폰의 브라우저에서 처리한다. 웹 버전과 같은 주소로 접속하므로 같은 브라우저 프로필을 사용하면 기존 로그인과 월드가 이어진다. 첫 실기기 테스트에는 Android 7.0 이상 테스트폰과 TWA를 지원하는 최신 브라우저를 사용한다. [Android Browser Helper](https://github.com/GoogleChrome/android-browser-helper) · [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/overview)
 
+#### Windows에서 빌드하고 휴대폰에서 실행하기
+
+1. Windows에 Git과 Android Studio를 설치한다. Android Studio의 **SDK Manager**에서 **Android SDK Platform 36**, **Android SDK Build-Tools 35.0.0**, **Android SDK Platform-Tools**를 설치한다. Build-Tools의 세부 버전은 **Show Package Details**에서 선택한다. [Android Studio 받기](https://developer.android.com/studio) · [SDK Manager 안내](https://developer.android.com/studio/intro/update#sdk-manager)
+2. PowerShell을 열어 아래 명령으로 프로젝트를 받고 APK를 빌드한다. 이미 받은 프로젝트는 저장소 루트에서 `git pull --ff-only`로 업데이트한 뒤 마지막 명령을 실행한다. 웹 서버는 기존 QT 월드에 연결하므로 PC에서 별도로 띄울 필요가 없다.
+
+```powershell
+git clone https://github.com/vaynel/qt-worlds.git
+cd qt-worlds
+powershell -NoProfile -ExecutionPolicy Bypass -File .\android\build.ps1
+```
+
+빌드가 끝나면 표시되는 `android\app\build\outputs\apk\debug\app-debug.apk`가 설치 파일이다. 첫 빌드는 인터넷에서 Gradle과 라이브러리를 내려받는다. 스크립트는 기본 설치된 Android Studio의 JBR과 SDK를 찾는다. 다른 위치에 설치했다면 PowerShell의 `$env:JAVA_HOME`을 JDK 17 또는 21 폴더로, `$env:ANDROID_HOME`을 SDK Manager에 표시된 **Android SDK Location**으로 설정한다. Android Studio에서는 저장소의 `android` 폴더를 열고 연결한 기기를 선택한 뒤 **Run ▶**을 눌러도 된다.
+
+3. 폰의 개발자 옵션에서 **USB 디버깅**을 켠다. 데이터 전송이 가능한 USB 케이블로 폰 한 대를 연결하고, 폰의 디버깅 허용 창을 승인한다. 저장소 루트에서 다음 명령을 실행하면 빌드, 설치, 홈 아이콘에 해당하는 앱 실행까지 진행한다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\android\build.ps1 -Run
+```
+
+전에 받은 APK와 PC에서 만든 APK의 서명이 다르면 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`이 표시된다. 기존 테스트 앱을 교체해도 될 때에만 폰에서 **QT 월드**를 직접 삭제하고 `-Run`을 다시 실행한다. 삭제하면 해당 앱의 로컬 데이터도 제거된다. 이후 같은 PC의 디버그 서명으로는 기존 앱 위에 업데이트할 수 있다.
+
+4. 아이콘을 눌렀는데 월드가 뜨지 않으면, USB를 연결한 상태에서 한 번 더 눌러 증상을 재현한 뒤 아래 명령을 실행한다. 폰에 기록된 QT 월드의 브라우저 실행 문제와 최근 AndroidRuntime 비정상 종료 기록을 표시한다. 기록이 없으면 `-Run`에 출력된 실행 결과와 폰에서 보인 화면(즉시 홈 복귀, 빈 화면, 브라우저 안내 등)을 함께 확인한다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\android\build.ps1 -Logs
+```
+
+#### macOS · Linux에서 빌드하기
+
 1. JDK 17과 Android SDK를 준비한다. Android Studio의 SDK Manager에서 Android SDK Platform 36, Build-Tools 35.0.0, Platform-Tools를 설치한다. 터미널 빌드에서는 `ANDROID_HOME`에 SDK 경로를 지정하거나 Android Studio에서 [android](../android) 폴더를 프로젝트로 연다.
 2. 저장소 루트에서 아래 명령을 실행하면 `android/app/build/outputs/apk/debug/app-debug.apk`가 생긴다. USB 디버깅을 켠 기기 한 대를 연결하고 폰에서 연결을 승인한 뒤 설치한다.
 
