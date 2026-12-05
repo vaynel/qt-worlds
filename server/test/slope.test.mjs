@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SlopeRuns } from '../dist/shared/slopeRuns.js';
 import { SLOPE, SLOPE_SECONDS, parseClientMessage, ridePose } from '../dist/shared/protocol.js';
-import { SLOPE_COURSES, courseCenter, courseLocal, dismountPose, slopeCenter, steerRide } from '../dist/shared/slope.js';
+import { SLOPE_COURSES, courseCenter, courseHeight, courseLocal, dismountPose, slopeCenter, steerRide } from '../dist/shared/slope.js';
 
 test('driver and passenger leave the flagged course together and can ride again', () => {
   const slopes = new SlopeRuns();
@@ -107,6 +107,36 @@ test('snapshots from before course selection retain the original winter run and 
   }
 });
 
+test('the village sweeps around one side while the forest and library require alternating lines', () => {
+  const { winter, bethlehem, library } = SLOPE_COURSES;
+  for (const [course, corners] of [[bethlehem, 1], [winter, 2], [library, 3]]) {
+    // Count bends that actually require a rider to leave a straight line from the crest.
+    const sides = [];
+    for (let along = 0; along <= course.length; along += 1) {
+      const across = courseCenter(course, along);
+      if (Math.abs(across) > course.width && sides.at(-1) !== Math.sign(across)) sides.push(Math.sign(across));
+    }
+    assert.equal(sides.length, corners, course.name + ' has distinct turns outside the straight-ahead lane');
+    assert.ok(Math.abs(courseCenter(course, 0)) < .01 && Math.abs(courseCenter(course, course.length)) < .01);
+    let lastHeight = course.startHeight;
+    for (let along = 1; along <= course.length; along += 1) {
+      const height = courseHeight(course, along);
+      assert.ok(height <= lastHeight + .001, course.name + ' stays downhill');
+      lastHeight = height;
+    }
+    assert.ok(Math.abs(courseHeight(course, course.length) - course.endHeight) < .01);
+  }
+  const grade = course => (course.startHeight - course.endHeight) / course.length;
+  assert.ok(bethlehem.width > winter.width && winter.width > library.width);
+  assert.ok(grade(bethlehem) < grade(winter) && grade(winter) < grade(library));
+  // Compare interior stretches, away from the level entrance and runout.
+  const pitches = [];
+  for (let along = library.length * .1; along < library.length * .85; along += 3) {
+    pitches.push((courseHeight(library, along) - courseHeight(library, along + 5)) / 5);
+  }
+  assert.ok(Math.max(...pitches) - Math.min(...pitches) > .08, 'library shelves feel different from its steep rolls');
+});
+
 test('an older turn cannot overwrite the latest release', () => {
   const runs = new SlopeRuns();
   const act = (action, now) => runs.act('rider', 'rider', SLOPE.start, action, now);
@@ -203,7 +233,7 @@ test('accelerating, coasting and braking change distance without discontinuities
 for (const course of Object.values(SLOPE_COURSES)) test(course.id + ' preserves triple speed for every gear and pace', () => {
   // b591a02's neutral durations and distance curve are the reference for this speed change.
   const previousSeconds = { sled: 28.8, skis: 23.4, board: 26.1 };
-  const previousDistance = t => 180 * (18 * t + 7 * t ** 2 + 3 * t ** 3) / 28;
+  const previousDistance = t => course.length * (18 * t + 7 * t ** 2 + 3 * t ** 3) / 28;
   for (const [gear, seconds] of Object.entries(previousSeconds)) {
     assert.ok(Math.abs(3 * SLOPE_SECONDS[gear] - seconds) < 1e-10);
     for (const pace of [-1, 0, 1]) {
@@ -213,7 +243,7 @@ for (const course of Object.values(SLOPE_COURSES)) test(course.id + ' preserves 
       act({ op: 'start' });
       act({ op: 'steer', direction: 0, pace });
       const ride = runs.forRider('rider');
-      const previousDuration = seconds / (1 + .4 * pace);
+      const previousDuration = seconds * (course.length / 180) / (1 + .4 * pace);
       for (const progress of [.02, .5, .98]) {
         const next = progress + .01;
         const before = ridePose(ride, progress * previousDuration * 1000 / 3);
@@ -290,7 +320,7 @@ for (const course of Object.values(SLOPE_COURSES)) test(course.id + ' can be ste
     act({ op: 'equip', gear, course: course.id });
     act({ op: 'start' });
     const ride = runs.forRider('rider');
-    const duration = SLOPE_SECONDS[gear] * 1000;
+    const duration = SLOPE_SECONDS[gear] * 1000 * course.length / 180;
     const turns = new Set();
     const speeds = [];
     let previousAlong = 0;

@@ -168,10 +168,11 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
 - **Winter slope:** `?at=slope` opens at the head of the southeast snow run. The station offers a sled, skis
   and a snowboard. A second visitor can take the back of a waiting sled. `Room` processes boarding and steering,
   and publishes the shared ride state. A marked footpath climbs the west shoulder from the plaza.
-  The equipment station serves three 180 m courses with a 30 m drop. The forest run starts there.
-  The other two lift riders to separate crests and descend to the Bethlehem village square or the
-  story library. Marked paths lead from the finishes to the square and the library's front steps. Riders steer between blue
-  lines and paired flags. Crossing either edge returns everyone on that ride to the start.
+  The station's 180 m forest S-run drops 30 m between paired flags. The lift also serves Bethlehem's
+  broad 216 m lantern-lined sweep (26 m drop) and the library's 240 m three-corner ridge (46 m drop).
+  Open-book arches mark the library turns; its steep pitches alternate with shelves. Each course uses
+  the same manually controlled steering and speed range per mount. Marked paths lead from the destination
+  finishes to the village square and library steps. Crossing either edge returns that party to the station.
   `shared/slopeCourses.ts` defines each course’s axes, centreline, width and height. `shared/slope.ts` positions riders. The terrain, tree
   clearings, markings and flags follow that geometry through the finish line and runout.
 - **운영 통계 (`/admin`):** admins only (`WORLDS_ADMIN_EMAILS`, verified email); the page, its files and

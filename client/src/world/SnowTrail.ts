@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SlopeGear } from '../../../shared/protocol';
-import { SLOPE, SLOPE_COURSES, courseCenter, coursePoint, type SlopeCourse } from '../../../shared/slopeCourses';
+import { LIBRARY_APICES, SLOPE, SLOPE_COURSES, courseCenter, coursePoint, type SlopeCourse } from '../../../shared/slopeCourses';
 import type { Heightfield } from './Heightfield';
 import { CELL_SIZE } from './config';
 import { UI_FONT } from './labels';
@@ -32,6 +32,8 @@ class Parts {
 
 const gearGeometries = new Map<SlopeGear, THREE.BufferGeometry>();
 const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
+const lanternGlass = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const STONE = 0xa7947c, SNOW = 0xe8efe9, BLUE = 0x45577c;
 
 export function slopeEquipment(gear: SlopeGear) {
   let geometry = gearGeometries.get(gear);
@@ -117,9 +119,42 @@ function courseMarkings(field: Heightfield, c: SlopeCourse) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: 0x547e89, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const ink = c.id === 'bethlehem' ? 0x9d7657 : c.id === 'library' ? BLUE : 0x547e89;
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: ink, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   mesh.name = 'slope-boundaries';
   return mesh;
+}
+
+/** Stone bollards keep the wide village run open to the view. Every third pair carries a lantern. */
+function villageMarker(parts: Parts, glass: Parts, x: number, y: number, z: number, lit: boolean) {
+  parts.box(x, y + .21, z, .66, .46, .58, STONE);
+  parts.box(x, y + .49, z, .5, .20, .46, STONE);
+  parts.box(x, y + .61, z, .54, .07, .50, SNOW);
+  if (!lit) return;
+  parts.box(x, y + 1.08, z, .14, 1.0, .14, TIMBER);
+  parts.box(x, y + 1.59, z, .46, .09, .46, RUST);
+  glass.box(x, y + 1.85, z, .31, .45, .31, 0xffcf83);
+  parts.box(x, y + 2.11, z, .48, .09, .48, RUST);
+  parts.box(x, y + 2.20, z, .31, .10, .31, SNOW);
+}
+
+/** Two sloping book covers meet over the opening. All uprights sit beyond the marked snow. */
+function libraryArch(parts: Parts, field: Heightfield, c: SlopeCourse, along: number) {
+  const center = coursePoint(c, along);
+  const span = c.width + .7;
+  const ground = field.surfaceHeight(center.x, center.z);
+  const spine = ground + 4.3, rise = .64, angle = Math.atan2(rise, span);
+  const cover = Math.hypot(span, rise);
+  for (const side of [-1, 1]) {
+    const postX = center.x + side * span;
+    const base = field.surfaceHeight(postX, center.z);
+    const top = spine + rise;
+    parts.box(postX, (base + top) / 2, center.z, .29, top - base, .36, TIMBER);
+    parts.box(postX, base + .44, center.z, .39, .85, .43, BLUE);
+    const mid = center.x + side * span / 2;
+    parts.box(mid, spine + rise / 2, center.z, cover, .24, .85, BLUE, 0, side * angle);
+    parts.box(mid, spine + rise / 2 + .17, center.z, cover - .08, .14, .73, CREAM, 0, side * angle);
+  }
 }
 
 export class SnowTrail {
@@ -170,18 +205,22 @@ export class SnowTrail {
     postSign('겨울 슬로프', start.x - 4.6, start.z - 1.7, Math.PI, 3.3);
     for (const c of Object.values(SLOPE_COURSES)) {
       const parts = c.id === 'winter' ? p : new Parts();
+      const glass = c.id === 'bethlehem' ? new Parts() : null;
       const markings = courseMarkings(field, c);
       this.markings.push(markings);
       this.group.add(markings);
       if (c.id !== 'winter') {
         // The lift sets riders at this gate, already facing downhill.
-        const gate = coursePoint(c, 3, -5.6);
+        const gate = coursePoint(c, 2, -c.width - 1.5);
         postSign(c.name + ' 코스', gate.x, gate.z, c.yaw + Math.PI, 3.1, parts);
       }
-      const finish = coursePoint(c, c.length + 1.8, c.width - 1.4);
+      const finish = coursePoint(c, c.length + 1.8, c.id === 'winter' ? c.width - 1.4 : c.width + 1.4);
       const label = c.id === 'winter' ? '출발대로' : c.id === 'bethlehem' ? '마을 광장 ↗' : '도서관 입구 ↖';
       postSign(label, finish.x, finish.z, c.yaw + Math.PI, 2.9, parts);
-      const count = Math.ceil(c.length / 9);
+      if (c.id === 'library') {
+        for (const [t] of LIBRARY_APICES.slice(1, -1)) libraryArch(parts, field, c, c.length * t);
+      }
+      const count = Math.ceil(c.length / (c.id === 'bethlehem' ? 10 : 9));
       for (let i = 0; i <= count; i++) {
         const along = c.length * i / count;
         for (const side of [-1, 1]) {
@@ -189,6 +228,16 @@ export class SnowTrail {
           const { x, z } = coursePoint(c, along, across);
           const cloth = coursePoint(c, along, across + side * .29);
           const ground = field.surfaceHeight(x, z);
+          if (glass) {
+            villageMarker(parts, glass, x, ground, z, i % 3 === 0);
+            continue;
+          }
+          if (c.id === 'library') {
+            parts.box(x, ground + .95, z, .095, 1.9, .095, TIMBER);
+            parts.box(cloth.x, ground + 1.38, cloth.z, .54, .83, .06, side > 0 ? BLUE : RUST);
+            parts.box(cloth.x, ground + 1.65, cloth.z, .56, .09, .065, CREAM);
+            continue;
+          }
           parts.box(x, ground + .72, z, .095, 1.44, .095, TIMBER);
           parts.box(cloth.x, ground + 1.21, cloth.z, .54, .35, .055, i % 2 ? PINE : RUST);
           parts.box(cloth.x, ground + 1.27, cloth.z, .56, .06, .06, CREAM);
@@ -198,6 +247,11 @@ export class SnowTrail {
       const geometry = parts.bake();
       this.fixtures.push(geometry);
       this.group.add(new THREE.Mesh(geometry, paint));
+      if (glass) {
+        const panes = glass.bake();
+        this.fixtures.push(panes);
+        this.group.add(new THREE.Mesh(panes, lanternGlass));
+      }
     }
   }
 

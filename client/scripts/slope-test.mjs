@@ -53,7 +53,7 @@ async function drive(page, viewers, turn, speedKey) {
 }
 
 async function returnedToStation(page) {
-  await page.locator('#toast').filter({ hasText: /깃발.*출발대/ }).waitFor({ timeout: 60000 });
+  await page.locator('#toast').filter({ hasText: /코스.*출발대/ }).waitFor({ timeout: 60000 });
   await until(page, start => {
     const test = window.__WORLDS_TEST__;
     const p = test.playerPos();
@@ -64,18 +64,25 @@ async function returnedToStation(page) {
 
 // Follow the flags with the same keyboard used by the driver. Look ahead a few
 // metres, turning toward the next stretch and letting go when aligned.
-async function steerToRunout(page, course = SLOPE_COURSES.winter) {
+async function steerToRunout(page, course = SLOPE_COURSES.winter, solo = false) {
   await until(page, () => window.__WORLDS_TEST__.slope()?.startedAt);
   await page.keyboard.down('ArrowDown');
-  let held, accelerating = false, sawAcceleration = false, screenshotTaken = false;
+  let held, accelerating = false, sawAcceleration = false, screenshot;
+  const shotPath = (course.id === 'winter' && process.env.SLOPE_SHOT) ||
+    (!solo && process.env.SLOPE_DEST_SHOT_DIR && process.env.SLOPE_DEST_SHOT_DIR + '/qt-slope-' + course.id + '-descent.png');
   const turns = new Set();
-  const deadline = Date.now() + SLOPE_SECONDS.skis * 2000 + 10000;
+  const passedSides = [];
+  const deadline = Date.now() + SLOPE_SECONDS.skis * 2000 * course.length / SLOPE_COURSES.winter.length + 10000;
   try {
     while (Date.now() < deadline) {
       const state = await ride(page);
       if (!state) break;
       const { x, z, yaw } = ridePose(state, Date.now());
       const { along, across } = courseLocal(course, x, z);
+      const centre = courseCenter(course, along);
+      if (Math.abs(centre) > course.width && Math.sign(across) === Math.sign(centre) && passedSides.at(-1) !== Math.sign(across)) {
+        passedSides.push(Math.sign(across));
+      }
       if (state.pace === 1) sawAcceleration = true;
       if (!accelerating && along >= course.length - 20) {
         await page.keyboard.up('ArrowDown');
@@ -93,19 +100,22 @@ async function steerToRunout(page, course = SLOPE_COURSES.winter) {
         }
         held = key;
       }
-      if (course.id === 'winter' && process.env.SLOPE_SHOT && !screenshotTaken && along > 42 && !held) {
-        await page.screenshot({ path: process.env.SLOPE_SHOT, scale: 'css' });
-        screenshotTaken = true;
+      if (shotPath && !screenshot && along > .25 * course.length && !held) {
+        screenshot = page.screenshot({ path: shotPath, scale: 'css',
+          style: '#app > :not(#world-canvas) { visibility: hidden !important }' });
       }
       await page.waitForTimeout(150);
     }
   } finally {
     if (held) await page.keyboard.up(held);
     await page.keyboard.up(accelerating ? 'ArrowUp' : 'ArrowDown');
+    await screenshot;
   }
   const end = await finish(page, course);
-  check('the skier steers both bends of ' + course.name + ' and reaches its runout', turns.size === 2 &&
-    Math.hypot(end.x - course.end.x, end.z - course.end.z) <= course.width);
+  const expectedCorners = { winter: 2, bethlehem: 1, library: 3 }[course.id];
+  check('the skier follows every bend of ' + course.name + ' and reaches its runout', turns.size === 2 &&
+    passedSides.length === expectedCorners && Math.hypot(end.x - course.end.x, end.z - course.end.z) <= course.width,
+    passedSides.length + ' of ' + expectedCorners + ' marked bends');
   check('the driver can accelerate into the runout using ArrowUp', sawAcceleration);
 }
 
@@ -133,7 +143,7 @@ async function rideDestination(page, course, solo = false) {
   check('the ' + (solo ? 'solo' : 'online') + ' skier boards ' + course.name,
     waiting?.course === course.id && (solo ? waiting.driver === 'local' : waiting.driver !== 'local'));
   await sheet(page).getByRole('button', { name: '출발하기', exact: true }).click();
-  await steerToRunout(page, course);
+  await steerToRunout(page, course, solo);
   if (!solo && process.env.SLOPE_DEST_SHOT_DIR) {
     await page.screenshot({ path: process.env.SLOPE_DEST_SHOT_DIR + '/qt-slope-' + course.id + '-arrival.png', scale: 'css' });
   }
@@ -272,7 +282,11 @@ try {
     check('the hill station offers ' + label, await sheet(a).getByRole('button', { name: label, exact: true }).isVisible());
   }
   for (const course of Object.values(SLOPE_COURSES)) {
-    check('the station offers ' + course.name, await sheet(a).locator('[data-course="' + course.id + '"]').isVisible());
+    const choice = sheet(a).locator('[data-course="' + course.id + '"]');
+    await choice.click();
+    const detail = await sheet(a).locator('[aria-live="polite"]').innerText();
+    check('the station describes the selected ' + course.name + ' route before boarding',
+      await choice.getAttribute('aria-pressed') === 'true' && detail.includes(course.length + 'm') && detail.includes(course.description));
   }
   await sheet(a).locator('[data-course="bethlehem"]').click();
   await sheet(b).locator('[data-course="library"]').tap();

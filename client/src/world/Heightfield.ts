@@ -7,13 +7,14 @@ import { NAT_SITES } from './nativityLayout';
 import { mulberry32 } from './random';
 
 // Include neighbouring vertices of the 2 m terrain grid in the level cross-section.
-const PISTE_SHOULDER = SLOPE.width + CELL_SIZE * 2;
-const BANK_EDGE = PISTE_SHOULDER + 34;
+const WINTER_SHOULDER = SLOPE.width + CELL_SIZE * 2;
 const trails = Object.values(SLOPE_COURSES).map(course => {
-  const skirt = BANK_EDGE + SLOPE.reach;
+  const shoulder = course.width + CELL_SIZE * 2;
+  const bankEdge = shoulder + 34;
+  const skirt = bankEdge + SLOPE.reach;
   const dx = skirt + Math.abs(course.right.x * course.bend);
   const dz = skirt + Math.abs(course.right.z * course.bend);
-  return { course, minX: Math.min(course.start.x, course.end.x) - dx, maxX: Math.max(course.start.x, course.end.x) + dx,
+  return { course, shoulder, bankEdge, minX: Math.min(course.start.x, course.end.x) - dx, maxX: Math.max(course.start.x, course.end.x) + dx,
     minZ: Math.min(course.start.z, course.end.z) - dz, maxZ: Math.max(course.start.z, course.end.z) + dz };
 });
 
@@ -22,9 +23,10 @@ function trailDistance(trail: typeof trails[number], x: number, z: number) {
   return courseDistance(trail.course, x, z);
 }
 
-export function snowTrailDistance(x: number, z: number): number {
+/** Negative inside a marked piste; positive metres beyond the nearest edge. */
+export function snowEdgeDistance(x: number, z: number): number {
   let nearest = Infinity;
-  for (const trail of trails) nearest = Math.min(nearest, trailDistance(trail, x, z));
+  for (const trail of trails) nearest = Math.min(nearest, trailDistance(trail, x, z) - trail.course.width);
   return nearest;
 }
 
@@ -215,25 +217,25 @@ export class Heightfield {
     let destinationWeight = 0, destinationHeight = 0;
     for (const trail of trails) {
       const distance = trailDistance(trail, x, z);
-      if (distance >= BANK_EDGE) continue;
+      if (distance >= trail.bankEdge) continue;
       const c = trail.course;
       const { along } = courseLocal(c, x, z);
       // Preserve the western approach and the village road below the original crest.
       if (c.id === 'winter') winterDistance = distance;
       const shortFace = c.id === 'winter' ? Math.max(0, -2 - along) * 2.6 : 0;
       const bank = Math.hypot(distance, shortFace);
-      const outsideWinter = c.id === 'winter' ? 1 : smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 5, winterDistance);
+      const outsideWinter = c.id === 'winter' ? 1 : smoothstep(WINTER_SHOULDER, WINTER_SHOULDER + 5, winterDistance);
       const height = courseHeight(c, along);
-      h += (height - h) * (1 - smoothstep(PISTE_SHOULDER, BANK_EDGE, bank)) * outsideWinter;
-      if (c.id !== 'winter' && distance < PISTE_SHOULDER + 3) {
+      h += (height - h) * (1 - smoothstep(trail.shoulder, trail.bankEdge, bank)) * outsideWinter;
+      if (c.id !== 'winter' && distance < trail.shoulder + 3) {
         destinationHeight = height;
-        destinationWeight = 1 - smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 3, distance);
+        destinationWeight = 1 - smoothstep(trail.shoulder, trail.shoulder + 3, distance);
       }
     }
     const footpath = approachDistance(x, z, this.approachTmp);
     if (footpath < APPROACH_BANK) {
       const weight = 1 - smoothstep(3, APPROACH_BANK, footpath);
-      const outsidePiste = smoothstep(PISTE_SHOULDER, PISTE_SHOULDER + 4, winterDistance);
+      const outsidePiste = smoothstep(WINTER_SHOULDER, WINTER_SHOULDER + 4, winterDistance);
       h += (this.approachTmp.height - h) * weight * outsidePiste;
     }
 
@@ -308,7 +310,7 @@ export class Heightfield {
   /** Flat low-poly face colour for a triangle centred at (x, z). */
   faceColor(x: number, z: number, h: number, slope: number, out: THREE.Color): THREE.Color {
     const tint = this.tint(x * 0.02, z * 0.02);
-    if (snowTrailDistance(x, z) < SLOPE.width + 1.7 + tint) {
+    if (snowEdgeDistance(x, z) < 1.7 + tint) {
       return out.setHex(tint > .1 ? 0xe5eef0 : 0xd5e6e9);
     }
     if (h < WATER_LEVEL - 0.2) return out.setHex(PALETTE.underwater);

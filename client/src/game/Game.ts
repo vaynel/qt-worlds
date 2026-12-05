@@ -284,7 +284,7 @@ export class Game {
     if (params.get('at') === 'worship') this.rig.pitch = 0.16;
     this.slope = new WinterSlope(this.player, this.rig, session.net, () => {
       this.input.reset();
-      this.hud.toast('깃발 밖으로 나가서 출발대로 돌아왔어요.', this.elapsed, 5);
+      this.hud.toast('코스를 벗어나 출발대로 돌아왔어요.', this.elapsed, 5);
     }, course => this.prepareTrailhead(course));
     this.rig.snap(this.player.position);
 

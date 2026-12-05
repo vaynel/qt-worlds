@@ -193,7 +193,7 @@ export class WinterSlope {
         this.body.append(
           el('p', '', '좌우를 살짝 눌러 방향을 잡아요. 손을 떼면 그 방향으로 계속 가요.'),
           el('p', '', '내려갈수록 빨라져요. 위로 누르면 더 빨라지고, 아래로 누르면 속도를 줄여요.'),
-          el('p', '', '양쪽 깃발 사이로 내려가세요. 깃발 밖으로 나가면 출발대로 돌아와요.'),
+          el('p', '', '양쪽 경계선 사이로 내려가세요. 코스를 벗어나면 출발대로 돌아와요.'),
           depart,
         );
       }
@@ -201,19 +201,23 @@ export class WinterSlope {
       return;
     }
     this.body.append(el('p', '', '어느 코스로 내려갈까요?'));
+    const describe = (course: SlopeCourse) => `${course.length}m · ${course.description}`;
+    const detail = el('p', '', describe(SLOPE_COURSES[this.selectedCourse]));
+    detail.setAttribute('aria-live', 'polite');
     const routes = el('div', 'slope-rack slope-courses');
     routes.setAttribute('role', 'group');
     routes.setAttribute('aria-label', '코스');
     for (const course of Object.values(SLOPE_COURSES)) {
       const choice = button(course.name, 'ghost', () => {
         this.selectedCourse = course.id;
+        detail.textContent = describe(course);
         for (const option of routes.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === choice));
       });
       choice.dataset.course = course.id;
       choice.setAttribute('aria-pressed', String(course.id === this.selectedCourse));
       routes.append(choice);
     }
-    this.body.append(routes, el('p', '', '타고 내려갈 장비를 골라 주세요.'));
+    this.body.append(routes, detail, el('p', '', '타고 내려갈 장비를 골라 주세요.'));
     const rack = el('div', 'slope-rack');
     for (const gear of Object.keys(equipment) as SlopeGear[]) {
       const choice = button(equipment[gear], 'ghost', () => this.send({ op: 'equip', gear, course: this.selectedCourse }));
