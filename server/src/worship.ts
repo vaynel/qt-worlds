@@ -180,15 +180,28 @@ export class WorshipService {
     })();
   }
 
-  skip(userId: number, body: Record<string, unknown>): WorshipState {
-    if (!Number.isSafeInteger(body.id) || !Number.isSafeInteger(body.startedAt))
+  skip(userId: number, body: Record<string, unknown>, isAdmin = false): WorshipState {
+    // Older admin clients identify a request by its unique row ID and start time.
+    const needsVideoId = body.id === 0 || body.videoId !== undefined;
+    if (!Number.isSafeInteger(body.id) || !Number.isSafeInteger(body.startedAt) ||
+        (needsVideoId && (typeof body.videoId !== 'string' || worshipVideoId(body.videoId) !== body.videoId)))
       throw new HttpError(400, 'invalid_track', '현재 상영 중인 찬양을 확인해 주세요.');
     return this.db.transaction(() => {
       const now = this.clock();
       const state = this.snapshot(userId, now);
-      // A stale control (or retried request) can never skip the following track.
-      if (state.current.id === 0 || state.current.id !== body.id || state.current.startedAt !== body.startedAt) return state;
-      this.db.prepare('UPDATE worship_requests SET finished_at = ? WHERE id = ?').run(now, state.current.id);
+      const { current } = state;
+      if (current.id !== body.id || current.startedAt !== body.startedAt ||
+          (needsVideoId && current.videoId !== body.videoId)) return state;
+      if (current.id === 0) {
+        // Skip the rest of this default in the shared clock. If requests are
+        // waiting, snapshot starts them now and pauses at the next default.
+        const remaining = current.startedAt + current.durationSec * 1000 - now;
+        this.db.prepare('UPDATE worship_playlist_clock SET cycle_started_at = cycle_started_at - ? WHERE id = 1').run(remaining);
+        this.db.prepare('DELETE FROM worship_queue_start WHERE id = 1').run();
+      } else {
+        if (!current.mine && !isAdmin) throw new HttpError(403, 'not_owner', '신청한 사람과 운영자만 이 곡을 넘길 수 있어요.');
+        this.db.prepare('UPDATE worship_requests SET finished_at = ? WHERE id = ?').run(now, current.id);
+      }
       return this.snapshot(userId, now);
     })();
   }

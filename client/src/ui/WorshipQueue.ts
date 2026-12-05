@@ -1,4 +1,4 @@
-import { WORSHIP_MAX_SECONDS, worshipVideoId, type WorshipState } from '../../../shared/protocol';
+import { WORSHIP_MAX_SECONDS, worshipVideoId, type WorshipSkipTarget, type WorshipState } from '../../../shared/protocol';
 import { loadWorshipPlayer, worshipIframe, type WorshipVideo } from '../game/WorshipYouTube';
 import { uuid4 } from '../game/Shop';
 import { api } from '../net/api';
@@ -16,6 +16,7 @@ export type ListeningMode = 'on' | 'off' | 'consent' | 'blocked' | 'failed';
 export class WorshipQueue {
   private readonly modal = new Modal('worship-overlay', '찬양 신청판');
   private readonly screenSlot = el('div', 'worship-board-screen');
+  private readonly currentHeading = el('h3', 'worship-current-heading', '지금 상영 중');
   private readonly current = el('p', 'worship-current');
   private readonly list = el('ol', 'worship-tracks');
   private readonly input = el('input', 'worship-url');
@@ -26,7 +27,7 @@ export class WorshipQueue {
     this.setPlayback(this.listening !== 'on'));
   private readonly disclosure = el('div', 'worship-disclosure');
   private listening: ListeningMode = 'on';
-  private readonly skip = button('이 곡 건너뛰기', 'ghost', () => this.skipCurrent());
+  private readonly skip = button('이 곡 건너뛰기 (모두에게 적용)', 'ghost', () => this.skipCurrent());
   private request: { url: string; requestId: string; durationSec: number } | null = null;
   private readonly preview = el('div', 'worship-preview');
   private previewPlayer: WorshipVideo | null = null;
@@ -46,6 +47,7 @@ export class WorshipQueue {
     private readonly setPlayback: (enabled: boolean) => void,
   ) {
     this.modal.root.dataset.worshipQueue = '';
+    this.skip.dataset.worshipSkip = '';
     const privacy = el('a', '', '개인정보 처리방침');
     privacy.href = '/privacy';
     privacy.target = '_blank';
@@ -89,7 +91,7 @@ export class WorshipQueue {
     });
     this.notice.setAttribute('role', 'status');
     const body = el('div', 'worship-queue-body');
-    body.append(el('h3', '', '지금 상영 중'), this.current, this.disclosure, this.playback, this.skip, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
+    body.append(this.currentHeading, this.current, this.skip, this.disclosure, this.playback, el('h3', '', '다음 찬양'), this.list, this.form, this.preview, this.notice);
     body.append(el('small', '', '곡 신청 중에도 찬양이 이어져요. 제안 by JK'));
     this.modal.sheet.append(head, this.screenSlot, body);
   }
@@ -204,8 +206,11 @@ export class WorshipQueue {
 
   render(state: WorshipState | null) {
     this.state = state;
-    this.current.textContent = state?.current.title ?? '상영 정보를 불러오는 중…';
-    this.skip.hidden = !this.hooks.isAdmin() || !state?.current.id;
+    const track = state?.current;
+    const source = track?.id === 0 ? '기본 찬양' : track?.mine ? '내 신청곡' : '신청곡';
+    this.currentHeading.textContent = track ? `지금 상영 중 · ${source}` : '지금 상영 중';
+    this.current.textContent = track?.title ?? '상영 정보를 불러오는 중…';
+    this.skip.hidden = !track || !this.canSkip(track);
     const key = JSON.stringify(state?.queue ?? null);
     if (key === this.listKey) return;
     this.listKey = key;
@@ -221,9 +226,15 @@ export class WorshipQueue {
     }
   }
 
+  private canSkip(track: WorshipState['current']) {
+    return this.hooks.signedIn() && (track.id === 0 || !!track.mine || this.hooks.isAdmin());
+  }
+
   private skipCurrent() {
     const track = this.state?.current;
-    if (track) void this.change('POST', '/api/worship/skip', { id: track.id, startedAt: track.startedAt }, '다음 찬양으로 넘어갔어요.');
+    if (!track || !this.canSkip(track)) return;
+    const target: WorshipSkipTarget = { id: track.id, videoId: track.videoId, startedAt: track.startedAt };
+    void this.change('POST', '/api/worship/skip', target, '다음 찬양으로 넘어갔어요.');
   }
 
   private async change(method: string, path: string, body: unknown, success: string, submitted = false) {

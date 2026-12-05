@@ -128,6 +128,8 @@ export interface WorshipState {
   current: WorshipTrack & { startedAt: number };
   queue: WorshipTrack[];
 }
+/** Identify the playback the visitor heard when pressing skip. Default songs share id 0. */
+export type WorshipSkipTarget = Pick<WorshipState['current'], 'id' | 'videoId' | 'startedAt'>;
 
 /** Only a canonical video ID reaches the player or oEmbed, never a submitted URL. */
 export function worshipVideoId(input: unknown): string | null {

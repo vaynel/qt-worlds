@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TERMS_VERSION, worshipVideoId } from '../dist/shared/protocol.js';
+import { Api } from '../dist/server/src/api.js';
+import { Sessions } from '../dist/server/src/auth.js';
 import { openDb } from '../dist/server/src/db.js';
 import { WorshipService } from '../dist/server/src/worship.js';
 
@@ -97,7 +99,7 @@ test('a long request pauses the default order and downtime after it counts towar
   assert.equal(worship.state(1).current.startedAt, origin + 2_086_000);
 });
 
-test('a request scheduled before the playlist upgrade keeps its deadline, followed by the new first song', t => {
+for (const skipEarly of [false, true]) test('a request from before the upgrade plays before the new first song (' + (skipEarly ? 'skip' : 'scheduled') + ')', t => {
   const { db, clock, service } = setup(t);
   const switchAt = clock.now + 100_000;
   db.prepare('INSERT INTO worship_queue_start VALUES (1, ?)').run(switchAt);
@@ -105,7 +107,9 @@ test('a request scheduled before the playlist upgrade keeps its deadline, follow
   const waiting = service().state(null);
   assert.equal(waiting.current.videoId, 'FKl_HuAfr7I');
   assert.equal(endsAt(waiting.current), switchAt);
-  clock.now = switchAt;
+  if (skipEarly) {
+    service().skip(1, waiting.current);
+  } else clock.now = switchAt;
   assert.equal(service().state(null).current.title, '기존 신청');
   clock.now += 60_000;
   const current = service().state(null).current;
@@ -131,10 +135,93 @@ test('queue ownership, stale skips and bounds', async t => {
   assert.throws(() => worship.cancel(2, worship.state(2).current.id), { code: 'already_playing' });
   clock.now += 5000;
   const lastRequest = worship.state(1).current;
-  const resumed = worship.skip(1, lastRequest).current;
+  const resumed = worship.skip(2, lastRequest).current;
   assert.equal(resumed.videoId, defaults[1]);
   assert.equal(resumed.startedAt, clock.now);
   assert.deepEqual(worship.skip(1, lastRequest).current, resumed);
+});
+
+test('default skip advances once across listeners, including identical millisecond start times, and wraps', t => {
+  const { worship, clock, service } = setup(t);
+  const a = worship.state(null).current;
+  const b = worship.skip(1, a).current;
+  assert.equal(b.videoId, defaults[1]);
+  assert.equal(b.startedAt, a.startedAt);
+  assert.deepEqual(service().skip(2, a).current, b);
+  assert.throws(() => worship.skip(1, { id: 0, startedAt: b.startedAt }), { code: 'invalid_track' });
+  clock.now += 3000;
+  const c = service().skip(2, b).current;
+  assert.equal(c.videoId, defaults[2]);
+  assert.equal(c.startedAt, clock.now);
+  clock.now += 2000;
+  const wrapped = worship.skip(1, c).current;
+  assert.equal(wrapped.videoId, defaults[0]);
+  assert.equal(wrapped.startedAt, clock.now);
+  assert.deepEqual(service().skip(2, a).current, wrapped);
+});
+
+test('skipping the current default starts the waiting queue immediately and resumes at the following default', async t => {
+  const { worship, clock, service } = setup(t);
+  const a = worship.state(null).current;
+  clock.now = endsAt(a) + 12345;
+  const b = (await worship.add(2, first)).current;
+  assert.equal(b.videoId, defaults[1]);
+  await worship.add(3, second);
+  const requested = worship.skip(1, b);
+  assert.equal(requested.current.videoId, 'aaaaaaaaaaa');
+  assert.equal(requested.current.startedAt, clock.now);
+  assert.deepEqual(service().skip(1, b), requested);
+  assert.deepEqual(requested.queue.map(t => t.videoId), ['bbbbbbbbbbb']);
+  clock.now += 120_000;
+  const c = service().state(null).current;
+  assert.equal(c.videoId, defaults[2]);
+  assert.equal(c.startedAt, clock.now);
+});
+
+test('the skip route authenticates each listener and limits requested songs to their owner or a verified admin', async t => {
+  const { db, worship } = setup(t);
+  const sessions = new Sessions(db);
+  const oldAdmins = process.env.WORLDS_ADMIN_EMAILS;
+  process.env.WORLDS_ADMIN_EMAILS = 'worship-admin@example.test';
+  const api = new Api({ sessions, worship, stats: { markActive() {} } });
+  if (oldAdmins === undefined) delete process.env.WORLDS_ADMIN_EMAILS;
+  else process.env.WORLDS_ADMIN_EMAILS = oldAdmins;
+  db.prepare('UPDATE users SET email = ?, email_verified = 1 WHERE id = 3').run('worship-admin@example.test');
+  db.prepare('UPDATE users SET terms_version = ? WHERE id = 4').run('retired');
+  const cookie = id => sessions.create(id, false, { secure: false }).split(';')[0];
+  const member = cookie(1), owner = cookie(2), admin = cookie(3), oldConsent = cookie(4);
+  async function skip(cookie, body, onRead = () => {}) {
+    const req = { method: 'POST', url: '/api/worship/skip', socket: {}, headers: { cookie, 'content-type': 'application/json' },
+      async *[Symbol.asyncIterator]() {
+        onRead();
+        yield Buffer.from(JSON.stringify(body));
+      } };
+    const res = { writeHead(status) { this.status = status; }, end(data) { this.body = JSON.parse(data); } };
+    assert.equal(await api.handle(req, res), true);
+    return res;
+  }
+  const { current } = await worship.add(2, first);
+  assert.equal((await skip('', current)).status, 401);
+  assert.equal((await skip(oldConsent, current)).body.error, 'needs_consent');
+  const revoked = cookie(1);
+  assert.equal((await skip(revoked, current, () => sessions.destroy({ headers: { cookie: revoked } }, { secure: false }))).status, 401);
+  assert.deepEqual(worship.state(null).current, current);
+  const started = await skip(member, current);
+  assert.equal(started.status, 200);
+  assert.equal(started.body.current.videoId, 'aaaaaaaaaaa');
+  assert.doesNotMatch(JSON.stringify(started.body), /user_?id|nickname|email/i);
+  const song = started.body.current;
+  const denied = await skip(member, { ...song, userId: 2, mine: true, isAdmin: true });
+  assert.equal(denied.status, 403);
+  assert.deepEqual(worship.state(null).current, song);
+  await worship.add(1, second);
+  const own = await skip(owner, song);
+  assert.equal(own.status, 200);
+  assert.equal(own.body.current.videoId, 'bbbbbbbbbbb');
+  const legacyTarget = { id: own.body.current.id, startedAt: own.body.current.startedAt };
+  const moderated = await skip(admin, legacyTarget);
+  assert.equal(moderated.status, 200);
+  assert.equal(moderated.body.current.videoId, defaults[1]);
 });
 
 test('canceling the first waiting request preserves the current default and the next request starts at its end', async t => {

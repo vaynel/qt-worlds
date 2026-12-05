@@ -232,8 +232,11 @@ export class Api {
       sendJson(res, 200, d.worship.cancel(this.signedIn(user).id, id(params[0])));
     });
     r('POST', '/api/worship/skip', async ({ req, res, user }) => {
-      const u = this.admin(this.signedIn(user));
-      sendJson(res, 200, d.worship.skip(u.id, await readJson(req)));
+      const member = this.signedIn(user);
+      const body = await readJson(req);
+      const current = this.signedIn(d.sessions.user(req));
+      if (member.id !== current.id || !current.consented) throw new HttpError(403, 'needs_consent', '로그인과 약관 동의를 확인해 주세요.');
+      sendJson(res, 200, d.worship.skip(current.id, body, isAdmin(current, this.admins)));
     });
 
     // ---------------- auth

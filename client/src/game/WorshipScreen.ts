@@ -195,11 +195,14 @@ export class WorshipScreen {
 
   private async refresh() {
     const visitId = this.visitId;
+    const atStart = this.state;
     this.fetching = true;
     this.nextPoll = performance.now() + 5000;
     try {
       const state = await api<WorshipState>('GET', '/api/worship');
-      if (this.active && this.visitId === visitId) this.accept(state);
+      // A queue action can finish while this poll is in flight, even at
+      // the same server millisecond. Keep the state from that action.
+      if (this.active && this.visitId === visitId && this.state === atStart) this.accept(state);
     } catch (err) {
       if (this.active && !this.state && this.visitId === visitId) {
         this.fetchError = err instanceof Error ? err.message : '상영 정보를 불러오지 못했어요.';

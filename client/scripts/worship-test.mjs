@@ -8,6 +8,7 @@ const base = `http://127.0.0.1:${port}/`;
 const query = '?test=1&noguide=1&shadows=0&time=16:00';
 const db = freshDb('worship-' + port);
 const front = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.fullVolumeRadius };
+const sign = { x: WORSHIP_SITE.x - 3.7, z: WORSHIP_SITE.z + 3 };
 const far = { x: WORSHIP_SITE.x, z: WORSHIP_SITE.z + WORSHIP_SITE.radius + 5 };
 const active = (page) => page.evaluate(() => window.testPlayers.findLast(p => p.projector && !p.destroyed));
 const defaults = ['zNfnWXIK-AE', 'RORNdYLe7LI', '2hpCeV0_tO4'];
@@ -146,7 +147,7 @@ async function stubYouTube(context) {
 
 let browser;
 try {
-  startServer(port, db, { SERVE_CLIENT: '1', WORLDS_AUTH_MOCK: '1', WORLDS_ADMIN_EMAILS: 'mock-worship-a@example.test' });
+  startServer(port, db, { SERVE_CLIENT: '1', WORLDS_AUTH_MOCK: '1', WORLDS_ADMIN_EMAILS: 'mock-worship-mod@example.test' });
   await waitHttp(base + 'health');
   browser = await launch();
   const guest = await browser.newContext(mobile);
@@ -155,6 +156,8 @@ try {
   const g = await guest.newPage();
   const m = await member.newPage();
   await Promise.all([join(g, base, '손님', query), loginJoin(m, base, 'worship-a', '찬양신청', query)]);
+  const account = await (await m.request.get(base + 'api/me')).json();
+  check('the requester is a consenting ordinary member', account.user?.nickname === '찬양신청' && !account.admin && !account.needsConsent);
   check('no player at the plaza', !await active(g) && !await active(m));
   await Promise.all([faceScreen(g, front), faceScreen(m, front)]);
   await g.locator('.worship-listen').first().waitFor();
@@ -194,7 +197,7 @@ try {
   const state = await (await g.request.get(base + 'api/worship')).json();
   check('returning listener seeks to the server playback position', Math.abs((await readTime(g)) - (state.now - state.current.startedAt) / 1000) < 6);
   // Approach the physical sign, open it with the normal world action, then submit a YouTube link.
-  await teleport(m, { x: WORSHIP_SITE.x - 3.7, z: WORSHIP_SITE.z + 3 });
+  await teleport(m, sign);
   const openQueue = m.locator('#action-btn').filter({ hasText: /찬양/ });
   await openQueue.waitFor();
   const listeners = [m, g];
@@ -202,6 +205,10 @@ try {
   await openQueue.click();
   await checkBoardPlayer(m, 'desktop', before[0]);
   const queue = m.locator('[data-worship-queue]');
+  const skip = queue.locator('[data-worship-skip]');
+  const heading = queue.locator('.worship-current-heading');
+  check('the board labels the default and its shared skip action', (await heading.innerText()).includes('기본 찬양') &&
+    await skip.isVisible() && (await skip.innerText()).includes('모두'));
   await queue.locator('.worship-url').fill('https://youtu.be/WorshipTest');
   await queue.getByRole('button', { name: '영상 확인', exact: true }).click();
   await queue.getByRole('button', { name: '신청하기', exact: true }).waitFor();
@@ -224,10 +231,11 @@ try {
       b?.state === 1 && a?.state === 1 && a.id === defaults[0] && a.volume > 0 &&
       a.instance === b.instance && a.pauses === b.pauses && a.loads === b.loads);
   }
-  advancePastDefault(shared.current);
-  await playingOnBoth(listeners, 'WorshipTest');
-  check('both listeners hear the queued song when the current track advances', (await active(g)).id === (await active(m)).id);
   await openQueue.click();
+  await skip.click();
+  await playingOnBoth(listeners, 'WorshipTest');
+  check('a member skips the shared default and both listeners hear the queued request', (await active(g)).id === (await active(m)).id &&
+    (await heading.innerText()).includes('내 신청곡') && await skip.isVisible());
   await queue.getByRole('button', { name: '내 기기에서 상영 끄기' }).click();
   await queue.getByRole('button', { name: '닫기', exact: true }).click();
   await until(m, () => !window.testPlayers.some(p => !p.destroyed));
@@ -236,15 +244,15 @@ try {
   await queue.getByRole('button', { name: '내 기기에서 상영 켜기' }).click();
   await until(m, () => window.testPlayers.some(p => !p.destroyed && p.state === 1 && p.id === 'WorshipTest'));
   check('the request board returns the listener to the current song', (await active(m)).id === (await active(g)).id);
-  await faceScreen(g, { x: WORSHIP_SITE.x - 3.7, z: WORSHIP_SITE.z + 3 }, -0.8);
+  await faceScreen(g, sign, -0.8);
   const guestPlayer = await active(g);
   await g.locator('#action-btn').filter({ hasText: /찬양/ }).click();
   await checkBoardPlayer(g, 'phone', guestPlayer);
-  await g.locator('[data-worship-queue]').getByRole('button', { name: '닫기', exact: true }).click();
+  const guestBoard = g.locator('[data-worship-queue]');
+  check('a guest has no shared skip control on a requested song', !await guestBoard.locator('[data-worship-skip]').isVisible());
   check('visitor cannot submit to the shared queue', (await g.request.post(base + 'api/worship/queue', { data: { url: defaults[0], durationSec: 370, requestId: 'guest-request' } })).status() === 401);
-  await faceScreen(g, front);
   await openQueue.click();
-  await queue.getByRole('button', { name: '이 곡 건너뛰기' }).click();
+  await skip.click();
   // After a request, resume at song two, naturally advance to three and wrap to one.
   for (const id of [defaults[1], defaults[2], defaults[0]]) {
     await playingOnBoth(listeners, id);
@@ -256,6 +264,48 @@ try {
       await queue.locator('.worship-current').textContent() === snapshot.current.title);
     if (id !== defaults[0]) advancePastDefault(snapshot.current);
   }
+  const headers = { origin: new URL(base).origin };
+  const beforeSkip = (await (await g.request.get(base + 'api/worship')).json()).current;
+  check('a guest cannot skip even an unrequested default', !await guestBoard.locator('[data-worship-skip]').isVisible() &&
+    (await g.request.post(base + 'api/worship/skip', { headers, data: beforeSkip })).status() === 401);
+  await skip.click();
+  await playingOnBoth(listeners, defaults[1]);
+  check('a member can advance the default playlist when there are no requests', (await active(g)).id === defaults[1]);
+
+  // A second regular account queues another song. Exercise cancellation and
+  // permissions on the first member's board, while the guest watches playback.
+  const other = await browser.newContext();
+  await other.request.get(base + 'api/auth/google/start?remember=1&hint=worship-b', { failOnStatusCode: true });
+  await other.request.post(base + 'api/me/nickname', { headers, failOnStatusCode: true, data: { nickname: '다른신청자', agree: true } });
+  await other.request.post(base + 'api/worship/queue', { headers, failOnStatusCode: true, data: { url: defaults[0], requestId: 'other-default-request' } });
+  const waiting = await (await m.request.post(base + 'api/worship/queue', { headers, failOnStatusCode: true,
+    data: { url: defaults[2], requestId: 'own-waiting-request' } })).json();
+  const cancel = queue.locator('.worship-tracks li').filter({ hasText: waiting.queue[1].title }).getByRole('button', { name: '취소' });
+  await cancel.click();
+  await cancel.waitFor({ state: 'hidden' });
+  const afterCancel = await (await g.request.get(base + 'api/worship')).json();
+  check('canceling a waiting request preserves the current slot and the other request', afterCancel.current.startedAt === waiting.current.startedAt &&
+    afterCancel.queue.length === 1 && afterCancel.queue[0].id === waiting.queue[0].id);
+  await skip.click();
+  await playingOnBoth(listeners, defaults[0]);
+  const otherSong = (await (await m.request.get(base + 'api/worship')).json()).current;
+  check('a member cannot skip another member’s playing request', otherSong.id === waiting.queue[0].id && !otherSong.mine &&
+    (await heading.innerText()).endsWith('· 신청곡') &&
+    !await skip.isVisible() && (await m.request.post(base + 'api/worship/skip', { headers, data: otherSong })).status() === 403);
+  await other.close();
+  await guest.close();
+
+  const admin = await browser.newContext(desktop);
+  await stubYouTube(admin);
+  const moderator = await admin.newPage();
+  await loginJoin(moderator, base, 'worship-mod', '상영지기', query);
+  await faceScreen(moderator, sign, -0.8);
+  await moderator.locator('#action-btn').filter({ hasText: /찬양/ }).click();
+  const adminBoard = moderator.locator('[data-worship-queue]');
+  await adminBoard.getByText(otherSong.title, { exact: true }).waitFor();
+  await adminBoard.locator('[data-worship-skip]').click();
+  await playingOnBoth([m, moderator], defaults[2]);
+  check('an admin can still skip someone else’s request for all listeners', (await active(m)).id === defaults[2]);
 } catch (err) {
   check('worship browser scenario completed', false, String(err.stack || err));
 } finally {

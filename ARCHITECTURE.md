@@ -165,7 +165,9 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   `/api/worship` returns the current track, its start time and the waiting list. Consenting members can submit
   a video of up to 15 minutes, with one waiting request per account. `server/src/worship.ts` advances the
   SQLite-backed queue. The three default songs play in order on a shared clock. Requests start when
-  the current default song ends, and the next default starts when the queue empties. The HUD remains **말씀 · 모임 · ⚙**.
+  the current default song ends, and the next default starts when the queue empties. Consenting members can
+  skip a default song or their own playing request for everyone. Admins with consent can also skip another
+  member's request. Playback on the local device can be turned off independently. The HUD remains **말씀 · 모임 · ⚙**.
   Legal pages and the admin dashboard use the same-origin script policy.
 - **Winter slope:** `?at=slope` opens at the head of the southeast snow run. The station offers a sled, skis
   and a snowboard. A second visitor can take the back of a waiting sled. `Room` processes boarding and steering,
