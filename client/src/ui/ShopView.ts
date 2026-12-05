@@ -154,7 +154,7 @@ export class PropDock {
     this.list.id = 'prop-list';
     this.root.append(this.list);
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
-    document.getElementById('app')!.append(this.root);
+    document.getElementById('campfire-accessories')!.append(this.root);
     shop.onChange(() => this.update(true));
   }
 
@@ -191,6 +191,7 @@ export class PropDock {
       }),
     );
     this.root.hidden = s.rentals.length === 0;
+    document.getElementById('campfire-hud')!.classList.toggle('has-rentals', !this.root.hidden);
   }
 
   private async giveBack(id: number, name: string) {

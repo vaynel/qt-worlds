@@ -37,7 +37,7 @@ export class VoicePanel {
     chat.title = '대화';
     this.chip.append(this.chipLabel, this.micBtn, chat);
     this.chip.addEventListener('pointerdown', (e) => e.stopPropagation());
-    document.getElementById('app')!.append(this.chip);
+    document.getElementById('campfire-accessories')!.append(this.chip);
   }
 
   get isOpen(): boolean {

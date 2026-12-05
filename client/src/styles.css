@@ -5413,3 +5413,78 @@ body.phone-land.touch:not(.tablet) .campfire-voice-btn .cv-text {
   font-size: 0.8rem;
   color: var(--ink-soft);
 }
+
+/* Campfire chat shares space with rental returns and the active voice controls. */
+#campfire-hud,
+#campfire-accessories {
+  display: contents;
+}
+body.chat-open #prop-dock {
+  left: auto;
+  right: var(--safe-right);
+  top: calc(var(--safe-top) + 112px);
+  max-width: calc(100vw - var(--safe-left) - var(--safe-right));
+}
+body.chat-open #prop-list {
+  flex-flow: row wrap;
+  justify-content: flex-end;
+}
+body.phone-land.chat-open #prop-dock {
+  top: calc(var(--safe-top) + 62px);
+}
+body.touch.chat-open:not(.tablet, .phone-land) #campfire-hud.has-rentals {
+  position: absolute;
+  z-index: 19;
+  top: calc(var(--safe-top) + 112px);
+  left: var(--safe-left);
+  right: var(--safe-right);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  max-height: calc(var(--vvh, 100vh) - var(--safe-top) - 112px - 6px);
+}
+body.touch.chat-open.chatting:not(.tablet, .phone-land) #campfire-hud.has-rentals {
+  height: calc(var(--vvh, 100vh) - var(--safe-top) - 112px - 6px);
+  container: typing-at-campfire / size;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #campfire-accessories {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #chat,
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #voice-chip,
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #prop-dock {
+  position: static;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #chat {
+  min-height: 0;
+  pointer-events: auto;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #chat.folded {
+  align-self: flex-start;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #chat-form,
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals .chat-head {
+  flex: none;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #voice-chip {
+  pointer-events: auto;
+}
+body.touch.chat-open:not(.tablet, .phone-land) .has-rentals #prop-list {
+  justify-content: flex-start;
+}
+/* A short keyboard viewport has room for the composer and returns; the
+   conversation header and history come back on blur. */
+@container typing-at-campfire (max-height: 185px) {
+  #chat:not(.folded) .chat-head,
+  #chat:not(.folded) #chat-log {
+    display: none;
+  }
+  #chat:not(.folded) {
+    padding-block: 2px;
+  }
+}

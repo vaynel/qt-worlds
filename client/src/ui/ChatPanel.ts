@@ -52,11 +52,11 @@ export class ChatPanel {
     const collapse = document.getElementById('chat-collapse') as HTMLButtonElement | null;
     collapse?.addEventListener('click', () => this.setCollapsed(!this.root.classList.contains('collapsed')));
     document.getElementById('chat-fold')?.addEventListener('click', () => this.setFolded(true));
-    // While typing, a header tap must not blur the input first: the panel
-    // would jump (keyboard layout) before the click lands.
-    for (const id of ['chat-fold', 'chat-collapse']) {
-      document.getElementById(id)?.addEventListener('mousedown', (e) => e.preventDefault());
-    }
+    // Blurring on mousedown moves the chat and its rental/voice controls
+    // before the click lands when the keyboard closes.
+    document.getElementById('campfire-hud')!.addEventListener('mousedown', (e) => {
+      if (this.focused && e.target instanceof Element && e.target.closest('button')) e.preventDefault();
+    });
     this.pill.addEventListener('click', () => this.setFolded(false));
     // Remember 작게/크게 and 접기 across visits.
     if (load(CHAT_COLLAPSED_KEY) === '1') this.setCollapsed(true);
