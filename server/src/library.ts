@@ -29,6 +29,7 @@ import {
 import type { DailyWord } from './dailyWord.js';
 import type { DB } from './db.js';
 import { diaryLines } from './diary.js';
+import { weeklyMemo } from './weeklyMemo.js';
 import type { FootprintService } from './footprints.js';
 import { HttpError } from './http.js';
 import type { GroupService } from './services.js';
@@ -225,6 +226,10 @@ export class LibraryService {
     const out = Object.fromEntries(BOOKCASE_IDS.map((id) => [id, 0])) as BookcaseCounts;
     for (const r of rows) if (isBookcaseId(r.kind)) out[r.kind] = r.n;
     return out;
+  }
+
+  weeklyMemo(userId: number, week: string | null) {
+    return weeklyMemo(this.db, userId, week, this.now());
   }
 
   /** 나의 서재: my testimonies, my diaries, my bookmarks (only still visible ones). */

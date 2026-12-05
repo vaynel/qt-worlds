@@ -775,6 +775,10 @@ export class Api {
     // Two bookcases: 'testimony' (🙏 하나님 이야기) and 'diary' (📔 일기).
     r('GET', '/api/library/shelves', ({ res, user }) => sendJson(res, 200, { shelves: lib.bookcaseCounts(viewer(user)) }));
     r('GET', '/api/library/shelves/:case', ({ res, user, params, query }) => sendJson(res, 200, lib.list(viewer(user), params[0], query.get('page'))));
+    r('GET', '/api/library/weekly-memo', ({ res, user, query }) => {
+      const memo = lib.weeklyMemo(this.signedIn(user).id, query.get('week'));
+      sendJson(res, 200, memo, { 'cache-control': 'private, no-store' });
+    });
     r('GET', '/api/library/mine', ({ res, user }) => sendJson(res, 200, lib.mine(this.signedIn(user).id)));
     r('GET', '/api/library/stories/:id', ({ res, user, params }) => sendJson(res, 200, lib.detail(id(params[0]), viewer(user), isAdmin(user, this.admins))));
     r('POST', '/api/library/stories', async ({ req, res, user }) => {

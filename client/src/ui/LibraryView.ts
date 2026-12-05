@@ -23,6 +23,7 @@ import {
   type StoryReportReason,
   type StoryVisibility,
 } from '../../../shared/protocol';
+import { renderWeeklyMemo } from './WeeklyMemoView';
 import { api, ApiError } from '../net/api';
 import { button, el, koreanDate, Modal } from './dom';
 import { openPhotoViewer, photoFileName, type ViewerPhoto } from './PhotoViewer';
@@ -59,12 +60,12 @@ interface TestimonyDraft {
 
 /** The two bookcases: 'testimony' (🙏 하나님 이야기) and 'diary' (📔 일기). */
 export type LibraryList = BookcaseId;
-export type MineTab = 'stories' | 'diaries' | 'bookmarks' | 'album' | 'inbox';
+export type MineTab = 'stories' | 'diaries' | 'bookmarks' | 'album' | 'inbox' | 'week';
 
 type Page =
   | { kind: 'shelf'; shelf: LibraryList }
   | { kind: 'story'; id: number }
-  | { kind: 'mine'; tab: MineTab }
+  | { kind: 'mine'; tab: MineTab; week?: string }
   | { kind: 'desk' }
   | { kind: 'write'; editId: number | null }
   | { kind: 'diary' }
@@ -248,7 +249,8 @@ export class LibraryView {
 
   openMine(tab: MineTab = 'stories') {
     if (!this.hooks.signedIn()) return this.hooks.needLogin('로그인하면 내가 쓴 이야기와 일기, 책갈피를 나의 서재에 모아 볼 수 있어요.');
-    this.show({ kind: 'mine', tab }, false);
+    const fromLibrary = this.modal.isOpen && (this.page.kind === 'desk' || this.page.kind === 'shelf');
+    this.show({ kind: 'mine', tab }, fromLibrary);
   }
 
   openDesk() {
@@ -316,7 +318,7 @@ export class LibraryView {
         }
         case 'mine':
           sheet.replaceChildren(this.header('📚 나의 서재'), body, this.status);
-          await this.renderMine(body, page.tab);
+          await this.renderMine(body, page.tab, page.week);
           break;
         case 'desk':
           sheet.replaceChildren(this.header('📚 이야기 도서관'), body, this.status);
@@ -925,15 +927,22 @@ export class LibraryView {
 
   // ------------------------------------------------------------------ 나의 서재
 
-  private async renderMine(body: HTMLElement, tab: MineTab) {
+  private selectMineTab(tab: MineTab, week?: string) {
+    this.page = { kind: 'mine', tab, week };
+    void this.render();
+  }
+
+  private async renderMine(body: HTMLElement, tab: MineTab, week?: string) {
     const tabs = el('div', 'book-tabs');
-    const labels: Record<MineTab, string> = { inbox: '📬 받은 편지', stories: '내 이야기', diaries: '내 일기', bookmarks: '🔖 책갈피', album: '📸 오늘 앨범' };
+    const labels: Record<MineTab, string> = { week: '한 주 돌아보기', inbox: '📬 받은 편지', stories: '내 이야기', diaries: '내 일기', bookmarks: '🔖 책갈피', album: '📸 오늘 앨범' };
     for (const t of Object.keys(labels) as MineTab[]) {
-      const b = button(labels[t], t === tab ? 'tab on' : 'tab', () => this.show({ kind: 'mine', tab: t }, false));
+      const b = button(labels[t], t === tab ? 'tab on' : 'tab', () => this.selectMineTab(t));
       b.id = `lib-mine-${t}`;
+      b.setAttribute('aria-pressed', String(t === tab));
       tabs.append(b);
     }
     body.append(tabs);
+    if (tab === 'week') return renderWeeklyMemo(body, week, start => this.selectMineTab('week', start), id => this.openStory(id));
     if (tab === 'album') return this.renderAlbum(body);
     if (tab === 'inbox') return this.renderInbox(body, tabs);
     const r = await api<{ stories: StoryItem[]; diaries: StoryItem[]; bookmarks: StoryItem[] }>('GET', '/api/library/mine');
@@ -1072,7 +1081,7 @@ export class LibraryView {
     const mine = button('', 'settings-item', () => this.openMine());
     mine.id = 'lib-desk-mine';
     const t = el('span', 'settings-item-text');
-    t.append(el('span', 'settings-item-label', '나의 서재'), el('span', 'settings-item-hint', '내 이야기와 일기, 책갈피, 오늘 앨범, 받은 편지'));
+    t.append(el('span', 'settings-item-label', '나의 서재'), el('span', 'settings-item-hint', '한 주 돌아보기, 내 이야기와 일기, 책갈피, 앨범, 편지'));
     mine.append(el('span', 'settings-item-icon', '📚'), t, el('span', 'settings-item-chev', '›'));
     list.append(mine);
     body.append(list);

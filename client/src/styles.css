@@ -3851,6 +3851,30 @@ body.touch #camera-btn {
   }
 }
 
+/* Private weekly reading in 나의 서재. */
+.lib-week {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+.lib-week .lib-week-day {
+  min-width: 0;
+  margin: 0;
+}
+.lib-week-entry .lib-book-title {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.lib-week-lantern summary {
+  padding: 8px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.lib-week-day > button {
+  width: 100%;
+  margin-top: 10px;
+}
+
 /* ---------- library sheets ---------- */
 .sheet.library {
   display: flex;

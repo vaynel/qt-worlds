@@ -1039,6 +1039,23 @@ export interface DiaryLineMeta {
   minute: number;
 }
 
+/** A personal reading view assembled from the member's existing records. */
+export interface WeeklyMemoDay {
+  date: string;
+  meditations: { id: number; ref: string; meditation: string; feeling: string; application: string }[];
+  lanterns: { id: number; ref: string; visibility: 'public' | 'group'; anonymous: boolean }[];
+  stories: { id: number; kind: 'testimony' | 'diary'; title: string }[];
+}
+
+export interface WeeklyMemo {
+  weekStart: string;
+  weekEnd: string;
+  currentWeek: string;
+  previousWeek: string | null;
+  nextWeek: string | null;
+  days: WeeklyMemoDay[];
+}
+
 /** One book in a list (never the author's account id; anonymous books never carry the nickname). */
 export interface StoryItem {
   id: number;
