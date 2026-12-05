@@ -12,13 +12,18 @@ export function chalkSteps(a: ChalkPoint, b: ChalkPoint): number {
 }
 export type ChalkPoint = [number, number];
 export type ChalkTool = 'chalk' | 'eraser';
-export interface ChalkStroke { tool: ChalkTool; points: ChalkPoint[] }
+export interface ChalkStroke { tool: ChalkTool; points: ChalkPoint[]; tip?: 'fine' }
 export interface ChalkState { day: string; version: number; pixels?: string }
 
+const tipRadius = {
+  normal: { chalk: 1.5, eraser: 7 },
+  fine: { chalk: 0, eraser: 2 },
+};
+
 /** Stamp the round tip along a path, touching only pixels under that tip. */
-export function applyChalkStroke(bits: Uint8Array, { tool, points }: ChalkStroke): void {
+export function applyChalkStroke(bits: Uint8Array, { tool, points, tip }: ChalkStroke): void {
   const { width, height } = CHALKBOARD;
-  const radius = tool === 'chalk' ? 1.5 : 7;
+  const radius = tipRadius[tip ?? 'normal'][tool];
   const dab = (x: number, y: number) => {
     for (let row = Math.max(0, Math.ceil(y - radius)); row <= Math.min(height - 1, Math.floor(y + radius)); row++) {
       const extent = Math.sqrt(radius * radius - (row - y) ** 2);

@@ -11,6 +11,7 @@ const base = 'http://127.0.0.1:' + port + '/';
 const db = freshDb('chalkboard-' + port);
 const query = '?at=chalkboard&test=1&noguide=1&shadows=0&time=14:00';
 const surface = '.chalkboard-sheet canvas';
+const overview = page => page.getByRole('button', { name: '칠판 전체', exact: true });
 
 async function openBoard(page, touch) {
   const action = page.locator('#action-btn').filter({ hasText: /칠판/ });
@@ -47,21 +48,26 @@ async function stroke(page, from, to, touch = false) {
 
 // Inspect the visible drawing, independently of the server bitmap and local optimistic state.
 // A small cell neighbourhood tolerates subpixel rounding between touch and desktop viewports.
-async function seeInk(page, points) {
-  await until(page, ({ selector, points }) => {
-    const canvas = document.querySelector(selector);
+async function seeInk(page, points, inWorld = false) {
+  await until(page, ({ selector, points, inWorld, width, height }) => {
+    let canvas = document.querySelector(selector);
+    if (inWorld) {
+      const board = window.chalkScenes.map(scene => scene.getObjectByName('오늘의 칠판 방명록')).find(Boolean);
+      canvas = board?.children.map(mesh => mesh.material.map?.image).find(image => image?.width === width && image.height === height);
+    }
     if (!canvas) return false;
     const ctx = canvas.getContext('2d');
     return points.every(([u, v, ink]) => {
       const x = Math.round(u * canvas.width), y = Math.round(v * canvas.height);
-      const pixels = ctx.getImageData(x - 2, y - 2, 5, 5).data;
+      const radius = inWorld || canvas.classList.contains('chalkboard-overview') ? 2 : 5;
+      const pixels = ctx.getImageData(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1).data;
       let chalk = false;
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i] > 175 && pixels[i + 1] > 175 && pixels[i + 2] > 140 && pixels[i + 3] > 120) chalk = true;
       }
       return ink === chalk;
     });
-  }, { selector: surface, points });
+  }, { selector: surface, points, inWorld, width: CHALKBOARD.width, height: CHALKBOARD.height });
 }
 
 let browser;
@@ -73,6 +79,14 @@ try {
   const phone = await browser.newContext({ ...mobile, deviceScaleFactor: 1 });
   for (const context of [desk, phone])
     await context.addInitScript(() => localStorage.setItem('worlds.graphics.quality', 'saver'));
+  // Observe the actual slate texture while the member is looking at a magnified section.
+  await desk.addInitScript(() => {
+    window.chalkScenes = [];
+    window.__THREE_DEVTOOLS__ = new EventTarget();
+    window.__THREE_DEVTOOLS__.addEventListener('observe', ({ detail }) => {
+      if (detail.isScene) window.chalkScenes.push(detail);
+    });
+  });
   const a = await desk.newPage(), b = await phone.newPage();
   const errors = [];
   for (const page of [a, b]) page.on('pageerror', e => errors.push(e.message));
@@ -103,34 +117,63 @@ try {
   const guestWrite = await b.request.post(base + 'api/chalkboard', { data: erase });
   check('a guest can open the board but cannot change it', guestWrite.status() === 401);
 
+  step('choose a writing area');
+  const center = [.5, .5];
+  await Promise.all([stroke(a, center, center), stroke(b, center, center, true)]);
+  await Promise.all([overview(a).waitFor(), overview(b).waitFor()]);
+  await stroke(b, [.2, .8], [.8, .8], true);
+  check('members pick a spot without writing; guests can magnify it and cannot draw',
+    (await surfaceState()).version === blank.version);
+  await overview(b).tap();
+
   step('mouse drawing');
-  await stroke(a, [.2, .35], [.8, .35]);
-  await seeInk(b, [[.3, .35, true], [.5, .35, true], [.7, .35, true]]);
-  check('a guest sees a desktop member’s stroke without reopening', true);
+  await stroke(a, [.2, .5], [.8, .5]);
+  const centerLine = [[.43, .5, true], [.5, .5, true], [.57, .5, true], [.3, .5, false], [.7, .5, false]];
+  await Promise.all([seeInk(b, centerLine), seeInk(a, centerLine, true)]);
+  check('a guest and the actual 3D slate show the full board while the author writes magnified', true);
+  const bits = Buffer.from((await surfaceState()).pixels, 'base64');
+  const inkRows = [];
+  for (let y = 0; y < CHALKBOARD.height; y++) {
+    let ink = 0;
+    for (let x = 0; x < CHALKBOARD.width; x++) {
+      const i = y * CHALKBOARD.width + x;
+      if (bits[i >> 3] & (1 << (i & 7))) ink++;
+    }
+    if (ink) inkRows.push(ink);
+  }
+  const expectedLength = CHALKBOARD.width * .60 / 3;
+  check('a gesture across 60% of the editor leaves a one-pixel-wide stroke across 20% of the board',
+    inkRows.length === 1 && Math.abs(inkRows[0] - expectedLength) <= 2, JSON.stringify(inkRows));
+  await stroke(b, center, center, true);
+  await seeInk(b, [[.3, .5, true], [.7, .5, true]]);
   await b.setViewportSize({ width: 844, height: 390 });
   await until(b, () => Math.abs(parseFloat(document.documentElement.style.getPropertyValue('--vvh')) - innerHeight) < 2);
   const landscape = await bounds(b);
-  check('landscape phone keeps the canvas and tools in view', landscape.fits && landscape.height > 250, JSON.stringify(landscape));
+  check('landscape phone keeps the magnified canvas and tools in view', landscape.fits && landscape.height > 250, JSON.stringify(landscape));
   if (process.env.CHALKBOARD_LAND_SHOT) await b.screenshot({ path: process.env.CHALKBOARD_LAND_SHOT });
   await b.setViewportSize(mobile.viewport);
 
   step('shared eraser');
   await loginJoin(b, base, 'chalk-b', '분필둘', query);
   await openBoard(b, true);
-  await seeInk(b, [[.5, .35, true]]);
+  await seeInk(b, centerLine);
+  await stroke(b, center, center, true);
   await b.getByRole('button', { name: '지우개', exact: true }).tap();
-  await stroke(b, [.5, .27], [.5, .44], true);
-  const partialLine = [[.3, .35, true], [.5, .35, false], [.7, .35, true]];
-  await Promise.all([seeInk(a, partialLine), seeInk(b, partialLine)]);
-  check('a second member erases the middle of the first stroke with a finger; both ends survive', true);
+  await stroke(b, [.46, .5], [.54, .5], true);
+  const partialLine = [[.43, .5, true], [.5, .5, false], [.57, .5, true]];
+  await Promise.all([seeInk(a, partialLine, true), seeInk(b, [[.3, .5, true], [.5, .5, false], [.7, .5, true]])]);
+  check('a second member erases the middle of the first stroke with a finger and both ends survive', true);
 
-  step('simultaneous drawing');
+  step('choose other areas and write together');
+  await Promise.all([overview(a).click(), overview(b).tap()]);
+  await Promise.all([stroke(a, [.01, .01], [.01, .01]), stroke(b, [.99, .99], [.99, .99], true)]);
   await b.getByRole('button', { name: '분필', exact: true }).tap();
   await Promise.all([
-    stroke(a, [.2, .60], [.8, .60]),
-    stroke(b, [.2, .80], [.8, .80], true),
+    stroke(a, [.01, .01], [.60, .01]),
+    stroke(b, [.4, .99], [.99, .99], true),
   ]);
-  const merged = [...partialLine, [.4, .60, true], [.4, .80, true]];
+  const merged = [...partialLine, [.1, .004, true], [.9, .996, true]];
+  await Promise.all([overview(a).click(), overview(b).tap()]);
   await Promise.all([seeInk(a, merged), seeInk(b, merged)]);
   if (process.env.CHALKBOARD_SHOT) await a.screenshot({ path: process.env.CHALKBOARD_SHOT });
   if (process.env.CHALKBOARD_PHONE_SHOT) await b.screenshot({ path: process.env.CHALKBOARD_PHONE_SHOT });

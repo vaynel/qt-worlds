@@ -33,6 +33,25 @@ test('two writers share one surface; a crossing eraser preserves both ends and a
   assert.deepEqual(Object.keys(erased).sort(), ['day', 'pixels', 'version']);
 });
 
+test('fine chalk keeps adjacent handwriting distinct and the small eraser preserves the next line', t => {
+  const { board, stroke, service } = setup(t);
+  const line = y => ({ ...stroke('line-' + y, [[16, y], [32, y]]), tip: 'fine' });
+  const first = board.write(1, line(30));
+  for (let y = 29; y <= 31; y++) {
+    for (let x = 15; x <= 33; x++) assert.equal(lit(first, x, y), y === 30 && x >= 16 && x <= 32);
+  }
+  board.write(2, line(33));
+  board.write(1, stroke('normal-dot', [[60, 30]]));
+  const erased = board.write(2, { ...stroke('erase-one', [[24, 30]], 'eraser'), tip: 'fine' });
+  for (let x = 16; x <= 32; x++) {
+    assert.equal(lit(erased, x, 30), Math.abs(24 - x) > 2);
+    assert.ok(lit(erased, x, 33));
+  }
+  assert.ok(lit(erased, 59, 29) && lit(erased, 61, 31)); // Existing clients still draw a 3×3 dot.
+  assert.deepEqual(service().read(), erased);
+  assert.deepEqual(board.write(1, line(30)), erased);
+});
+
 test('midnight clears the board and delayed writes or retries from yesterday cannot mark the new slate', t => {
   const { board, clock, db, stroke } = setup(t);
   const old = stroke('dot', [[0, 0]]);
@@ -76,5 +95,8 @@ test('rejects out-of-bounds, oversized and unstamped input without changing the 
   }
   assert.throws(() => board.write(1, { ...stroke('bad', [[0, 0]]), requestId: '' }), { code: 'chalk_stroke' });
   assert.throws(() => board.write(1, stroke('bad', [[0, 0]], 'clear')), { code: 'chalk_stroke' });
+  for (const tip of [null, 2, 'broad']) {
+    assert.throws(() => board.write(1, { ...stroke('bad', [[0, 0]]), tip }), { code: 'chalk_stroke' });
+  }
   assert.equal(board.read().version, 0);
 });

@@ -152,8 +152,10 @@ push.ts (minute tick) ─▶ Web Push service ─▶ service worker (client/sw/s
   hide the item until an admin reviews it (`review = 'kept' | 'restored'`).
 - **Consent gating:** signed-in users must agree to the current `TERMS_VERSION` (이용약관, 개인정보처리방침,
   만 14세 이상) before anything is written. `/api/me` reports `needsConsent`.
-- **Today's chalkboard:** `?at=chalkboard` starts at the plaza slate. The 3D board and the drawing sheet
-  use the same canvas. Guests can view it, and members with current consent can draw or erase anyone's marks.
+- **Today's chalkboard:** `?at=chalkboard` starts at the plaza slate. The 3D texture always shows the full
+  512×384 canvas. On the sheet, tap a spot to magnify it 3× or tap 칠판 전체 to choose another spot.
+  Guests can zoom in to read. Members with current consent can use fine chalk or erase anyone’s marks
+  in the enlarged view. Pointer positions map back to pixels on the full board.
   GET and POST `/api/chalkboard` share a daily bitmap. Each accepted brush path updates only the affected pixels
   in a SQLite transaction. Duplicate requests use a receipt. The server starts a fresh board at midnight KST.
 - **Campfire worship screening (owner decision, 2026-12-03):** The outdoor screen has a shared playback clock

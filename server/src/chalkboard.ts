@@ -41,8 +41,9 @@ export class ChalkboardService {
   write(userId: number, body: Record<string, unknown>): ChalkState {
     const day = kstDateOf(this.now());
     if (body.day !== day) throw new HttpError(409, 'chalk_day', '날이 바뀌어 새 칠판이 열렸어요.');
-    const { tool, points, requestId } = body;
-    if ((tool !== 'chalk' && tool !== 'eraser') || !Array.isArray(points) || !points.length || points.length > CHALK_MAX_POINTS ||
+    const { tool, points, requestId, tip } = body;
+    if ((tool !== 'chalk' && tool !== 'eraser') || (tip !== undefined && tip !== 'fine') ||
+        !Array.isArray(points) || !points.length || points.length > CHALK_MAX_POINTS ||
         typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,64}$/.test(requestId) ||
         !points.every(p => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]) &&
           p[0] >= 0 && p[0] < CHALKBOARD.width && p[1] >= 0 && p[1] < CHALKBOARD.height))
@@ -57,7 +58,7 @@ export class ChalkboardService {
       if (this.db.prepare('SELECT 1 FROM chalk_receipts WHERE token = ?').get(receipt)) return this.read();
       if (!this.writes.hit(String(userId))) throw new HttpError(429, 'chalk_limit', '잠시 뒤 다시 그려 주세요.');
       const row = this.row(day);
-      applyChalkStroke(row.pixels, { points: path, tool });
+      applyChalkStroke(row.pixels, { points: path, tool, tip });
       const version = row.revision + 1;
       this.db.prepare('INSERT INTO chalkboards(day, revision, pixels) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET revision=excluded.revision, pixels=excluded.pixels')
         .run(day, version, row.pixels);

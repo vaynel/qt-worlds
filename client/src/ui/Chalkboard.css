@@ -21,6 +21,7 @@
   cursor: crosshair;
 }
 .chalkboard-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chalkboard-sheet .chalkboard-overview { cursor: zoom-in; }
 .chalkboard-tools button { min-height: 44px; }
 .chalkboard-tools button[aria-pressed="true"] { background: #31584a; color: white; }
 .chalkboard-sheet .chalkboard-note { margin: 0; font-size: .86rem; color: var(--ink-soft); }
